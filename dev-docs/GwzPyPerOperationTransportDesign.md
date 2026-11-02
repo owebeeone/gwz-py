@@ -104,6 +104,7 @@ gwz-cli keeps `with_local_transport`, whose snapshot is `std::env::vars_os()` at
 - **A waiting operation, or one not yet started,** is refused with `Cancelled`.
 - **A running operation:** the entry cancels its request, and returns the operation's `TransportCleanup`.
 - **A wrong, foreign or completed operation, or a non-network one,** fails without cancelling anything. The record of completed cancellations stays bounded.
+- **A caller's cancellation of an awaiting call** first cancels it through `cancel_call`, which also refuses a not-yet-registered one (one record per awaited call, forgotten at its return), then waits and re-raises `CancelledError` with the decoded response, if any, as `gwz_response`; the CLI renders it and exits 130 (cancellation design A §3.8).
 
 ### 2.6 Close and interpreter exit
 

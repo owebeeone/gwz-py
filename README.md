@@ -224,6 +224,8 @@ For native it bounds libgit2 connect/read waits; for gwz it bounds stalled
 setup/body reads. Zero disables that clock. Changing routes does not reset
 it. Cancelling a running native operation returns `UnsupportedOperation`;
 close waits for native work for at most the established cleanup bound.
+Cancelling the task that awaits a transport-route call cancels its operation
+first; the `CancelledError` carries any response as `gwz_response`.
 
 The candidate native HTTPS composition captures its original host caller before
 fanout or executor handoff and uses the same retained Supervisor capacity for its
