@@ -335,7 +335,12 @@ def test_log_addition_preserves_every_pre_existing_wire_shape_and_slot() -> None
     # requiring each to be present. The pin is not moved.
     assert {m["name"] for m in service["methods"]} >= drift.S2_2B_METHODS
     service["methods"] = [m for m in service["methods"] if m["name"] not in drift.S2_2B_METHODS]
-    for kind, names in (("enums", drift.S2_2B_ENUMS), ("messages", drift.S2_2B_MESSAGES)):
+    # Plan step 2.3g2 appends the SessionLimits handshake message (S2_3G2_MESSAGES).
+    for kind, names in (
+        ("enums", drift.S2_2B_ENUMS),
+        ("messages", drift.S2_2B_MESSAGES),
+        ("messages", drift.S2_3G2_MESSAGES),
+    ):
         assert {i["name"] for i in projected[kind]} >= names
         projected[kind] = [i for i in projected[kind] if i["name"] not in names]
     capabilities = next(m for m in projected["messages"] if m["name"] == "TransportCapabilitiesResponse")

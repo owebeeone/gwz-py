@@ -2247,3 +2247,16 @@ class TransportLaneFrame:
     request_id: str
     envelope: Envelope
 
+@dataclass(slots=True)
+class SessionLimits:
+    running_operations: int
+    queued_operations: int
+    operation_table: int
+    direct_workers: int
+    event_log: int
+    open_logs: int
+    outstanding_calls: int
+    control_reserve: int
+    read_bytes: int
+    close_wait_ms: int
+

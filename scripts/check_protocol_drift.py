@@ -244,6 +244,12 @@ PRE_LOG_WIRE_FINGERPRINT = (
     # changed; the two removed diff lines are a trailing comma after capacity: 76),
     # and with S2_2B_* removed this driver's packaged IR reproduces the pin below
     # exactly; unprojected it fingerprints as sha256:5a368034....
+    #
+    # Plan step 2.3g2 (2026-11-05) follows gwz-core's, which appends the one
+    # SessionLimits message (the session handshake's limits). The pin is NOT moved:
+    # S2_3G2_MESSAGES is removed by name beside S2_2B_*, as gwz-core's
+    # protocol/check_log_additive.py SERVER_MESSAGES does. The regenerated IR
+    # differs from the previous packaged IR only by that message.
     "sha256:4d377a496c8905293b5e9b53392b70867cf6dafccbb623841a623dbd2d555f14"
 )
 
@@ -316,6 +322,10 @@ S2_2B_MESSAGES = {
     "OperationResponseRequest", "OperationCancelRequest", "OperationReleaseRequest",
     "SessionCloseRequest", "CleanupReport", "OperationReleaseResponse", "TransportLaneFrame",
 }
+# The surface step 2.3g2 (gwz-core) added: the session handshake's limits message.
+# Removed by name like S2_2B_MESSAGES; mirrors protocol/check_log_additive.py's
+# SERVER_MESSAGES.
+S2_3G2_MESSAGES = {"SessionLimits"}
 S2_2B_CODES = (
     ("transport_session_full", 77), ("operation_expired", 78), ("server_unavailable", 79),
     ("server_version_mismatch", 80), ("server_environment_mismatch", 81),
@@ -449,7 +459,9 @@ def pre_log_projection(value: dict[str, Any]) -> dict[str, Any]:
         method for method in service["methods"] if method["name"] not in S2_2B_METHODS
     ]
     # Step 2.2b's whole enums and messages, removed by name after checking each is there.
-    for kind, names in (("enums", S2_2B_ENUMS), ("messages", S2_2B_MESSAGES)):
+    for kind, names in (
+        ("enums", S2_2B_ENUMS), ("messages", S2_2B_MESSAGES), ("messages", S2_3G2_MESSAGES),
+    ):
         present = {item["name"] for item in projected[kind]} & names
         if present != names:
             raise ValueError(f"the schema must declare the session {kind} {sorted(names - present)}")
