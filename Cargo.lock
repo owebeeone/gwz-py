@@ -293,13 +293,13 @@ dependencies = [
 
 [[package]]
 name = "gwz-copy-contract"
-version = "0.0.9"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.18#a1ad468fc2ceea251fcab2eaf689c29c1ca357bc"
+version = "0.0.11"
+source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
 
 [[package]]
 name = "gwz-core"
-version = "1.0.18"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.18#a1ad468fc2ceea251fcab2eaf689c29c1ca357bc"
+version = "1.0.20"
+source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
@@ -321,6 +321,7 @@ dependencies = [
  "gwz-work-detector",
  "gwz-workspace-install",
  "libc",
+ "libgit2-sys",
  "regex",
  "rustix",
  "serde",
@@ -337,13 +338,13 @@ dependencies = [
 
 [[package]]
 name = "gwz-family-model"
-version = "0.0.9"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.18#a1ad468fc2ceea251fcab2eaf689c29c1ca357bc"
+version = "0.0.11"
+source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
 
 [[package]]
 name = "gwz-family-store"
-version = "0.0.9"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.18#a1ad468fc2ceea251fcab2eaf689c29c1ca357bc"
+version = "0.0.11"
+source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
 dependencies = [
  "gwz-family-model",
  "gwz-family-store-contract",
@@ -353,24 +354,24 @@ dependencies = [
 
 [[package]]
 name = "gwz-family-store-contract"
-version = "0.0.9"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.18#a1ad468fc2ceea251fcab2eaf689c29c1ca357bc"
+version = "0.0.11"
+source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
 dependencies = [
  "gwz-family-model",
 ]
 
 [[package]]
 name = "gwz-history-check"
-version = "0.0.9"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.18#a1ad468fc2ceea251fcab2eaf689c29c1ca357bc"
+version = "0.0.11"
+source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
 dependencies = [
  "gwz-repo-contract",
 ]
 
 [[package]]
 name = "gwz-local-disposal"
-version = "0.0.9"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.18#a1ad468fc2ceea251fcab2eaf689c29c1ca357bc"
+version = "0.0.11"
+source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
 dependencies = [
  "gwz-family-model",
  "gwz-family-store-contract",
@@ -380,8 +381,8 @@ dependencies = [
 
 [[package]]
 name = "gwz-local-import"
-version = "0.0.9"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.18#a1ad468fc2ceea251fcab2eaf689c29c1ca357bc"
+version = "0.0.11"
+source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
 dependencies = [
  "gwz-family-model",
  "gwz-repo-contract",
@@ -389,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "gwz-py"
-version = "1.0.18"
+version = "1.0.20"
 dependencies = [
  "gwz-core",
  "pyo3",
@@ -397,8 +398,8 @@ dependencies = [
 
 [[package]]
 name = "gwz-refcopy"
-version = "0.0.9"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.18#a1ad468fc2ceea251fcab2eaf689c29c1ca357bc"
+version = "0.0.11"
+source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
 dependencies = [
  "gwz-copy-contract",
  "libc",
@@ -408,21 +409,21 @@ dependencies = [
 
 [[package]]
 name = "gwz-repo-contract"
-version = "0.0.9"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.18#a1ad468fc2ceea251fcab2eaf689c29c1ca357bc"
+version = "0.0.11"
+source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
 
 [[package]]
 name = "gwz-repo-factory"
-version = "0.0.9"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.18#a1ad468fc2ceea251fcab2eaf689c29c1ca357bc"
+version = "0.0.11"
+source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
 dependencies = [
  "gwz-repo-contract",
 ]
 
 [[package]]
 name = "gwz-repo-inspect"
-version = "0.0.9"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.18#a1ad468fc2ceea251fcab2eaf689c29c1ca357bc"
+version = "0.0.11"
+source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
 dependencies = [
  "git2",
  "gwz-repo-contract",
@@ -430,16 +431,16 @@ dependencies = [
 
 [[package]]
 name = "gwz-work-detector"
-version = "0.0.9"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.18#a1ad468fc2ceea251fcab2eaf689c29c1ca357bc"
+version = "0.0.11"
+source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
 dependencies = [
  "gwz-repo-contract",
 ]
 
 [[package]]
 name = "gwz-workspace-install"
-version = "0.0.9"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.18#a1ad468fc2ceea251fcab2eaf689c29c1ca357bc"
+version = "0.0.11"
+source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
 dependencies = [
  "gwz-copy-contract",
  "gwz-family-model",
@@ -677,9 +678,9 @@ checksum = "68ab91017fe16c622486840e4c83c9a37afeff978bd239b5293d61ece587de66"
 
 [[package]]
 name = "libgit2-sys"
-version = "0.18.5+1.9.4"
+version = "0.18.8+1.9.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "005d6ae6eac1912906073e069f7db60b1fa98e052a68227824afe3e3a1c59ca2"
+checksum = "7f7c568b25d7489bc3fb2988ed69ab111d2944d2f5fec3d5c987fe545ea97b50"
 dependencies = [
  "cc",
  "libc",
