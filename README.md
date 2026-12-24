@@ -135,6 +135,10 @@ python scripts/check_protocol_drift.py
 python scripts/regen_protocol.py --check
 ```
 
+`cargo test` runs the extension's Rust unit tests. They link the libpython of
+the interpreter PyO3 finds, an active virtualenv's or the `python` on `PATH`;
+maturin builds the extension itself without libpython.
+
 The release smoke test builds and repairs a wheel, installs it in a fresh
 environment, exercises the installed CLI against a workspace fixture, and
 checks operation events and materialized state:

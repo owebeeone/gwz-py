@@ -103,6 +103,40 @@ jobs:
         working-directory: gwz-py
         run: python run_tests.py
 
+  rust-tests:
+    # The extension's Rust unit tests (native/src). Cargo.toml leaves PyO3's
+    # extension-module feature to maturin, so the test binary links the
+    # libpython of the interpreter setup-python installs, which that action
+    # puts on LD_LIBRARY_PATH.
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout gwz-py
+        uses: actions/checkout@v5
+        with:
+          path: gwz-py
+
+      - name: Checkout gwz-core
+        uses: actions/checkout@v5
+        with:
+          repository: owebeeone/gwz-core
+          path: gwz-core
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux native build prerequisites
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev
+
+      - name: Run Rust unit tests
+        working-directory: gwz-py
+        run: cargo test --locked
+
   package-smoke:
     runs-on: ${{ matrix.os }}
     needs: validate

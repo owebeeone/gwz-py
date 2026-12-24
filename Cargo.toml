@@ -13,6 +13,8 @@ crate-type = ["cdylib"]
 
 [dependencies]
 gwz-core = { path = "../gwz-core" }
-pyo3 = { version = "0.28.3", features = ["abi3-py310", "extension-module"] }
+# No `extension-module` here, so that `cargo test` links libpython: maturin
+# enables it for the extension, from pyproject.toml's [tool.maturin] features.
+pyo3 = { version = "0.28.3", features = ["abi3-py310"] }
 
 [workspace]
