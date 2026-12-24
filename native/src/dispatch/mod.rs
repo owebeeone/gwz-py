@@ -7,12 +7,20 @@ mod materialize;
 mod merge;
 mod read;
 
-use std::path::PathBuf;
+use std::cell::OnceCell;
+use std::path::{Path, PathBuf};
 use std::thread;
 
 use pyo3::PyResult;
 
 use crate::{codec, error, operations, shims};
+
+/// Where a request was made from and, when `submit` accepted it, the record
+/// that submit began for it.
+pub(crate) struct Caller<'a> {
+    pub(crate) cwd: &'a Path,
+    pub(crate) submitted: Option<&'a operations::OperationRecorder>,
+}
 
 /// The caller's directory for a request, taken only from its metadata, never
 /// from this process's working directory. It is read only after a method has
@@ -26,15 +34,6 @@ fn request_directory(request_bytes: &[u8]) -> PyResult<PathBuf> {
     gwz_core::workspace_ops::caller_directory(&meta).map_err(error::model)
 }
 
-/// The directory a routed call runs against: the one a submit already derived
-/// and validated, or else the request's own.
-fn directory(caller_cwd: Option<PathBuf>, request_bytes: &[u8]) -> PyResult<PathBuf> {
-    match caller_cwd {
-        Some(caller_cwd) => Ok(caller_cwd),
-        None => request_directory(request_bytes),
-    }
-}
-
 fn uses_no_directory(method: &str) -> bool {
     matches!(
         method,
@@ -42,16 +41,26 @@ fn uses_no_directory(method: &str) -> bool {
     )
 }
 
+/// Runs one method. `submitted` is the caller a submit already derived; a plain
+/// call has none, and its caller is the request's own.
 pub(crate) fn call(
     method: &str,
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: Option<PathBuf>,
+    submitted: Option<Caller<'_>>,
 ) -> PyResult<Vec<u8>> {
     if uses_no_directory(method) {
         return read::call_transport(method, request_message, response_message, request_bytes);
     }
+    let own = OnceCell::new();
+    let caller = || match &submitted {
+        Some(caller) => Ok(Caller { ..*caller }),
+        None => request_directory(request_bytes).map(|directory| Caller {
+            cwd: own.get_or_init(|| directory),
+            submitted: None,
+        }),
+    };
     match method {
         "remote_identity"
         | "create_workspace"
@@ -68,7 +77,7 @@ pub(crate) fn call(
             request_message,
             response_message,
             request_bytes,
-            &directory(caller_cwd, request_bytes)?,
+            &caller()?,
         ),
         "materialize" | "clone_workspace" | "clone_repo_member" | "attach_repo_member"
         | "snapshot" | "tag" | "capture" => materialize::call(
@@ -76,7 +85,7 @@ pub(crate) fn call(
             request_message,
             response_message,
             request_bytes,
-            &directory(caller_cwd, request_bytes)?,
+            &caller()?,
         ),
         "commit" | "stage" | "pull_head" | "pull_snapshot" | "push" | "fetch" => {
             git_mutation::call(
@@ -84,7 +93,7 @@ pub(crate) fn call(
                 request_message,
                 response_message,
                 request_bytes,
-                &directory(caller_cwd, request_bytes)?,
+                &caller()?,
             )
         }
         "branch" | "stash" => branch_stash::call(
@@ -92,35 +101,35 @@ pub(crate) fn call(
             request_message,
             response_message,
             request_bytes,
-            &directory(caller_cwd, request_bytes)?,
+            caller()?.cwd,
         ),
         "merge" => merge::call(
             method,
             request_message,
             response_message,
             request_bytes,
-            &directory(caller_cwd, request_bytes)?,
+            caller()?.cwd,
         ),
         "diff" => diff::call(
             method,
             request_message,
             response_message,
             request_bytes,
-            &directory(caller_cwd, request_bytes)?,
+            caller()?.cwd,
         ),
         "log" => log::call(
             method,
             request_message,
             response_message,
             request_bytes,
-            &directory(caller_cwd, request_bytes)?,
+            caller()?.cwd,
         ),
         "clone_local_workspace" | "local_family" => local_family::call(
             method,
             request_message,
             response_message,
             request_bytes,
-            &directory(caller_cwd, request_bytes)?,
+            &caller()?,
         ),
         other => Err(error::unsupported_method(other)),
     }
@@ -420,7 +429,9 @@ fn submit_accepted(
     encode_response: impl FnOnce(gwz_core::ResponseEnvelope) -> gwz_core::Cbor,
 ) -> PyResult<Vec<u8>> {
     let operation_id = shims::operation_id(&meta.request_id);
-    let recorder = operations::begin(&operation_id);
+    // Refused before any effect while another operation with this request
+    // ID is live.
+    let recorder = operations::begin(&operation_id).map_err(error::model)?;
     let envelope = gwz_core::ResponseEnvelope {
         meta: gwz_core::ResponseMeta {
             transport: None,
@@ -466,12 +477,17 @@ fn spawn_call(
     let response_message = response_message.to_owned();
     let request_bytes = request_bytes.to_vec();
     thread::spawn(move || {
+        // The handler reports to the record this submit began.
+        let caller = Caller {
+            cwd: &caller_cwd,
+            submitted: Some(&recorder),
+        };
         if let Err(err) = call(
             &method,
             &request_message,
             &response_message,
             &request_bytes,
-            Some(caller_cwd),
+            Some(caller),
         ) {
             let _ = recorder.finish_error(request_id, schema_version, action, err.to_string());
         }

@@ -58,6 +58,7 @@ from gwz.protocol.generated import (
     StatusRequest,
     StatusResponse,
     TagResponse,
+    UnsupportedMemberBehavior,
 )
 
 
@@ -232,6 +233,33 @@ def test_merge_forwards_filesystem_strict_to_the_request() -> None:
     request = bridge.calls[0][3]
     assert isinstance(request, MergeRequest)
     assert request.filesystem_strict is True
+
+
+def test_merge_sends_only_a_progress_interval_the_caller_chose() -> None:
+    # Core refuses the field on merge, so the client default must not ride
+    # along. An explicit value is still sent, so core's refusal names it.
+    bridge = FakeBridge()
+    client = Client(root=Path("/tmp/workspace"), bridge=bridge)
+
+    asyncio.run(client.merge("feature/refactor"))
+    asyncio.run(client.merge("feature/refactor", unsupported_member="fail"))
+    asyncio.run(client.merge("feature/refactor", progress_min_interval_ms=250))
+
+    plain, other_policy, explicit = (call[3] for call in bridge.calls)
+    assert plain.meta.policy is None
+    assert other_policy.meta.policy is not None
+    assert other_policy.meta.policy.unsupported_member is UnsupportedMemberBehavior.fail
+    assert other_policy.meta.policy.progress_min_interval_ms is None
+    assert explicit.meta.policy is not None
+    assert explicit.meta.policy.progress_min_interval_ms == 250
+
+
+def test_progress_interval_defaults_to_100_ms_like_gwz_cli() -> None:
+    client = Client()
+    assert client.meta().policy.progress_min_interval_ms == 100
+    # 0 is a value, not "unset": it still asks for every update.
+    assert client.meta(progress_min_interval_ms=0).policy.progress_min_interval_ms == 0
+    assert client.meta(progress_min_interval_ms=250).policy.progress_min_interval_ms == 250
 
 
 def test_create_workspace_without_root_defaults_to_cwd(tmp_path: Path, monkeypatch) -> None:

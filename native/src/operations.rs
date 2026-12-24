@@ -1,20 +1,21 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use gwz_core::model::{ErrorCode, ModelError, ModelResult};
 use pyo3::PyResult;
 
 use crate::error;
 
 static STORE: OnceLock<OperationStore> = OnceLock::new();
 
-pub(crate) fn begin(operation_id: &str) -> OperationRecorder {
+/// Begins the record of the operation ID that a request ID names. A request
+/// ID is unique among live operations: one that matches a live operation's is
+/// refused with `InvalidRequest` before any effect, and one that matches an
+/// ended operation's replaces the ended record with a fresh one.
+pub(crate) fn begin(operation_id: &str) -> ModelResult<OperationRecorder> {
     store().begin(operation_id)
-}
-
-pub(crate) fn begin_exclusive(operation_id: &str) -> PyResult<OperationRecorder> {
-    store().begin_exclusive(operation_id)
 }
 
 pub(crate) fn events(operation_id: &str) -> PyResult<Vec<gwz_core::OperationEvent>> {
@@ -51,31 +52,22 @@ struct OperationStore {
 }
 
 impl OperationStore {
-    fn begin(&self, operation_id: &str) -> OperationRecorder {
+    fn begin(&self, operation_id: &str) -> ModelResult<OperationRecorder> {
         let mut records = self.records.lock().expect("operation store poisoned");
-        let record = records
-            .entry(operation_id.to_owned())
-            .or_insert_with(|| Arc::new(OperationRecord::new()))
-            .clone();
-        OperationRecorder {
-            operation_id: operation_id.to_owned(),
-            record,
-        }
-    }
-
-    fn begin_exclusive(&self, operation_id: &str) -> PyResult<OperationRecorder> {
-        let mut records = self.records.lock().expect("operation store poisoned");
-        if records.contains_key(operation_id) {
-            return Err(error::runtime(format!(
-                "operation {operation_id} already exists"
-            )));
+        if records
+            .get(operation_id)
+            .is_some_and(|record| record.is_live())
+        {
+            return Err(ModelError::new(
+                ErrorCode::InvalidRequest,
+                format!(
+                    "operation {operation_id} is still running: a request_id must not match a live operation's"
+                ),
+            ));
         }
         let record = Arc::new(OperationRecord::new());
         records.insert(operation_id.to_owned(), Arc::clone(&record));
-        Ok(OperationRecorder {
-            operation_id: operation_id.to_owned(),
-            record,
-        })
+        Ok(OperationRecorder::new(operation_id, record))
     }
 
     fn record(&self, operation_id: &str) -> PyResult<Arc<OperationRecord>> {
@@ -107,7 +99,9 @@ impl OperationStore {
     }
 
     fn try_result(&self, operation_id: &str) -> PyResult<Option<gwz_core::OperationResult>> {
-        Ok(self.record(operation_id)?.try_result())
+        self.record(operation_id)?
+            .try_result()
+            .map_err(error::model)
     }
 
     fn merge_response(&self, operation_id: &str) -> PyResult<gwz_core::MergeResponse> {
@@ -126,6 +120,14 @@ struct OperationState {
     events: Vec<gwz_core::OperationEvent>,
     result: Option<gwz_core::OperationResult>,
     merge_response: Option<gwz_core::MergeResponse>,
+    /// Why the operation ended without a result.
+    refusal: Option<ModelError>,
+}
+
+impl OperationState {
+    fn ended(&self) -> bool {
+        self.result.is_some() || self.refusal.is_some()
+    }
 }
 
 impl OperationRecord {
@@ -135,6 +137,22 @@ impl OperationRecord {
             changed: Condvar::new(),
             started_at_ms: now_ms(),
         }
+    }
+
+    /// Ends the record without a result: its readers get `reason` and its
+    /// request ID is free again. A record that has ended is left as it is. It
+    /// runs from a drop too, so it takes a poisoned lock rather than panic.
+    fn refuse(&self, reason: ModelError) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if !state.ended() {
+            state.refusal = Some(reason);
+            drop(state);
+            self.changed.notify_all();
+        }
+    }
+
+    fn is_live(&self) -> bool {
+        !self.state.lock().expect("operation state poisoned").ended()
     }
 
     fn push(&self, event: gwz_core::OperationEvent) {
@@ -162,7 +180,7 @@ impl OperationRecord {
         let mut state = self.state.lock().expect("operation state poisoned");
         loop {
             let events = unseen_events(&state.events, after_sequence);
-            let complete = state.result.is_some();
+            let complete = state.ended();
             if !events.is_empty() || complete {
                 return (events, complete);
             }
@@ -173,10 +191,7 @@ impl OperationRecord {
                 .expect("operation state poisoned");
             state = wait.0;
             if wait.1.timed_out() {
-                return (
-                    unseen_events(&state.events, after_sequence),
-                    state.result.is_some(),
-                );
+                return (unseen_events(&state.events, after_sequence), state.ended());
             }
         }
     }
@@ -291,7 +306,7 @@ impl OperationRecord {
         merge_response: Option<gwz_core::MergeResponse>,
     ) -> PyResult<()> {
         let mut state = self.state.lock().expect("operation state poisoned");
-        if state.result.is_some() {
+        if state.ended() {
             return Err(error::runtime(format!(
                 "operation {} is already complete",
                 result.operation_id
@@ -308,19 +323,25 @@ impl OperationRecord {
         Ok(())
     }
 
-    fn try_result(&self) -> Option<gwz_core::OperationResult> {
-        self.state
-            .lock()
-            .expect("operation state poisoned")
-            .result
-            .clone()
+    fn try_result(&self) -> Result<Option<gwz_core::OperationResult>, ModelError> {
+        let state = self.state.lock().expect("operation state poisoned");
+        match &state.refusal {
+            Some(reason) => Err(reason.clone()),
+            None => Ok(state.result.clone()),
+        }
     }
 
+    // `error::model` needs the Python interpreter, whose holder may be waiting
+    // for this record's lock: the lock is released before building the error.
     fn result(&self) -> PyResult<gwz_core::OperationResult> {
         let mut state = self.state.lock().expect("operation state poisoned");
         loop {
             if let Some(value) = &state.result {
                 return Ok(value.clone());
+            }
+            if let Some(reason) = state.refusal.clone() {
+                drop(state);
+                return Err(error::model(reason));
             }
             state = self.changed.wait(state).expect("operation state poisoned");
         }
@@ -331,6 +352,10 @@ impl OperationRecord {
         loop {
             if let Some(value) = &state.merge_response {
                 return Ok(value.clone());
+            }
+            if let Some(reason) = state.refusal.clone() {
+                drop(state);
+                return Err(error::model(reason));
             }
             if state.result.is_some() {
                 return Err(error::runtime(format!(
@@ -353,13 +378,40 @@ fn unseen_events(
         .collect()
 }
 
+/// What an operation records its events and outcome through. Its clones share
+/// one writer: when the last is dropped the operation is over, and a record it
+/// left without an outcome ends with an internal error.
 #[derive(Clone)]
 pub(crate) struct OperationRecorder {
     operation_id: String,
     record: Arc<OperationRecord>,
+    _writer: Arc<Writer>,
+}
+
+struct Writer(Arc<OperationRecord>);
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        self.0.refuse(ModelError::new(
+            ErrorCode::InternalError,
+            "the operation ended without recording its outcome",
+        ));
+    }
 }
 
 impl OperationRecorder {
+    fn new(operation_id: &str, record: Arc<OperationRecord>) -> Self {
+        Self {
+            operation_id: operation_id.to_owned(),
+            _writer: Arc::new(Writer(Arc::clone(&record))),
+            record,
+        }
+    }
+
+    pub(crate) fn refuse(&self, reason: ModelError) {
+        self.record.refuse(reason);
+    }
+
     pub(crate) fn finish(&self, envelope: &gwz_core::ResponseEnvelope) -> PyResult<()> {
         self.record.finish(envelope)
     }
@@ -468,6 +520,49 @@ mod tests {
             state: gwz_core::MergeOperationState::Idle,
             ..gwz_core::MergeResponse::default()
         }
+    }
+
+    fn finish_failed(recorder: &OperationRecorder, message: &str) {
+        recorder
+            .finish_error(
+                "req".into(),
+                "gwz.protocol/v0".into(),
+                gwz_core::ActionKind::Fetch,
+                message.into(),
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn a_live_request_id_is_refused_and_an_ended_one_begins_afresh() {
+        let store = OperationStore::default();
+        let first = store.begin("op_req").unwrap();
+        let refused = store.begin("op_req").err().expect("a live ID is refused");
+        assert_eq!(refused.code, ErrorCode::InvalidRequest);
+        finish_failed(&first, "first");
+
+        let second = store.begin("op_req").expect("an ended ID begins afresh");
+        assert!(store.try_result("op_req").unwrap().is_none());
+        finish_failed(&second, "second");
+        assert_eq!(store.result("op_req").unwrap().errors[0].message, "second");
+        assert_eq!(first.record.result().unwrap().errors[0].message, "first");
+    }
+
+    #[test]
+    fn a_record_left_without_an_outcome_ends_with_its_last_recorder() {
+        let store = OperationStore::default();
+        let recorder = store.begin("op_left").unwrap();
+        let copy = recorder.clone();
+        drop(recorder);
+        assert!(!store.wait_events("op_left", 0, Duration::ZERO).unwrap().1);
+        let record = Arc::clone(&copy.record);
+        drop(copy);
+        assert!(store.wait_events("op_left", 0, Duration::ZERO).unwrap().1);
+        let reason = record.try_result().expect_err("the record is refused");
+        assert_eq!(reason.code, ErrorCode::InternalError);
+        store
+            .begin("op_left")
+            .expect("its request ID is free again");
     }
 
     #[test]
@@ -611,7 +706,7 @@ mod tests {
             ..gwz_core::OperationEvent::default()
         });
         assert!(
-            record.try_result().is_none(),
+            record.try_result().unwrap().is_none(),
             "the finish event must be stored before completion is published"
         );
         record
