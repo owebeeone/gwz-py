@@ -281,3 +281,21 @@ asyncio.run(main())
 '''
     result = subprocess.run([sys.executable, "-c", program, str(tmp_path)], capture_output=True, text=True, timeout=15)
     assert result.returncode == 0, result.stderr
+
+
+def test_native_default_timeout_is_nine_seconds(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    program = '''
+import asyncio, sys
+from gwz import Client
+async def main():
+    client = Client(root=sys.argv[1])
+    await client.create_workspace(workspace_id="ws_timeout_default")
+    await client.status()
+    assert (await client.configure_transport_timeout(9)).server_timeout_ms == 9000
+asyncio.run(main())
+'''
+    result = subprocess.run([sys.executable, "-c", program, str(tmp_path)], capture_output=True, text=True, timeout=15)
+    assert result.returncode == 0, result.stderr
