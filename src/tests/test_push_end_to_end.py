@@ -14,6 +14,7 @@ import asyncio
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -24,6 +25,7 @@ import pytest
 from gwz.errors import GwzOperationError
 from gwz.protocol.generated import (
     AggregateStatus,
+    GwzErrorCode,
     MemberStatus,
     PlannedAction,
     RemoteCheck,
@@ -565,8 +567,26 @@ def test_a_partial_fetch_lists_the_failed_members_error_in_errors(tmp_path: Path
     # The CLI's error document lists that failure rather than only the status.
     assert machine.returncode == 1, (machine.stdout, machine.stderr)
     assert error_facts(json.loads(machine.stdout)) == [
-        ("remoterejected", "member", "mem_lib", "lib", failure.message),
+        # A path that is gone is a failure on this machine: no server refused.
+        ("gitcommandfailed", "member", "mem_lib", "lib", failure.message),
     ]
+
+
+def test_an_unreachable_remote_is_named_by_both_clis_and_the_client(tmp_path: Path) -> None:
+    workspace = PublishedWorkspace(tmp_path)
+    with socket.socket() as closed:
+        closed.bind(("127.0.0.1", 0))
+        port = closed.getsockname()[1]
+    url = f"http://127.0.0.1:{port}/lib.git"
+    git(workspace.root / "lib", "remote", "set-url", "origin", url)
+
+    for driver in (rust_cli(), PYTHON_CLI):
+        result = run_cli(driver, workspace.root, "--json", "fetch")
+        assert result.returncode == 1, (driver, result.stdout, result.stderr)
+        assert [fact[0] for fact in error_facts(json.loads(result.stdout))] == ["remoteunreachable"]
+    with pytest.raises(GwzOperationError) as raised:
+        asyncio.run(native_client(workspace.root).fetch())
+    assert [error.code for error in raised.value.member_errors] == [GwzErrorCode.remote_unreachable]
 
 
 def test_both_clis_list_a_partial_fetchs_failure_in_errors(tmp_path: Path) -> None:
