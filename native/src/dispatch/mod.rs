@@ -7,12 +7,19 @@ mod materialize;
 mod merge;
 mod read;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::thread;
 
 use pyo3::PyResult;
 
 use crate::{codec, error, operations, shims};
+
+/// Where a request was made from and, when `submit` accepted it, the record
+/// that submit began for it.
+pub(crate) struct Caller<'a> {
+    pub(crate) cwd: &'a Path,
+    pub(crate) submitted: Option<&'a operations::OperationRecorder>,
+}
 
 pub(crate) fn call(
     method: &str,
@@ -20,6 +27,26 @@ pub(crate) fn call(
     response_message: &str,
     request_bytes: &[u8],
     caller_cwd: PathBuf,
+) -> PyResult<Vec<u8>> {
+    let caller = Caller {
+        cwd: &caller_cwd,
+        submitted: None,
+    };
+    route(
+        method,
+        request_message,
+        response_message,
+        request_bytes,
+        &caller,
+    )
+}
+
+fn route(
+    method: &str,
+    request_message: &str,
+    response_message: &str,
+    request_bytes: &[u8],
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     match method {
         "configure_transport_runtime"
@@ -39,7 +66,7 @@ pub(crate) fn call(
             request_message,
             response_message,
             request_bytes,
-            &caller_cwd,
+            caller,
         ),
         "materialize" | "clone_workspace" | "clone_repo_member" | "attach_repo_member"
         | "snapshot" | "tag" | "capture" => materialize::call(
@@ -47,7 +74,7 @@ pub(crate) fn call(
             request_message,
             response_message,
             request_bytes,
-            &caller_cwd,
+            caller,
         ),
         "commit" | "stage" | "pull_head" | "pull_snapshot" | "push" | "fetch" => {
             git_mutation::call(
@@ -55,7 +82,7 @@ pub(crate) fn call(
                 request_message,
                 response_message,
                 request_bytes,
-                &caller_cwd,
+                caller,
             )
         }
         "branch" | "stash" => branch_stash::call(
@@ -63,35 +90,35 @@ pub(crate) fn call(
             request_message,
             response_message,
             request_bytes,
-            &caller_cwd,
+            caller.cwd,
         ),
         "merge" => merge::call(
             method,
             request_message,
             response_message,
             request_bytes,
-            &caller_cwd,
+            caller.cwd,
         ),
         "diff" => diff::call(
             method,
             request_message,
             response_message,
             request_bytes,
-            &caller_cwd,
+            caller.cwd,
         ),
         "log" => log::call(
             method,
             request_message,
             response_message,
             request_bytes,
-            &caller_cwd,
+            caller.cwd,
         ),
         "clone_local_workspace" | "local_family" => local_family::call(
             method,
             request_message,
             response_message,
             request_bytes,
-            &caller_cwd,
+            caller,
         ),
         other => Err(error::unsupported_method(other)),
     }
@@ -392,7 +419,9 @@ fn submit_accepted(
     encode_response: impl FnOnce(gwz_core::ResponseEnvelope) -> gwz_core::Cbor,
 ) -> PyResult<Vec<u8>> {
     let operation_id = shims::operation_id(&meta.request_id);
-    let recorder = operations::begin(&operation_id);
+    // Refused before any effect while another operation with this request
+    // ID is live.
+    let recorder = operations::begin(&operation_id).map_err(error::model)?;
     let envelope = gwz_core::ResponseEnvelope {
         meta: gwz_core::ResponseMeta {
             transport: None,
@@ -438,12 +467,17 @@ fn spawn_call(
     let response_message = response_message.to_owned();
     let request_bytes = request_bytes.to_vec();
     thread::spawn(move || {
-        if let Err(err) = call(
+        // The handler reports to the record this submit began.
+        let caller = Caller {
+            cwd: &caller_cwd,
+            submitted: Some(&recorder),
+        };
+        if let Err(err) = route(
             &method,
             &request_message,
             &response_message,
             &request_bytes,
-            caller_cwd,
+            &caller,
         ) {
             let _ = recorder.finish_error(request_id, schema_version, action, err.to_string());
         }

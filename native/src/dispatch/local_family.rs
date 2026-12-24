@@ -8,6 +8,8 @@
 
 use pyo3::PyResult;
 
+use super::Caller;
+
 use crate::{codec, error, operations, shims};
 
 pub(crate) fn call(
@@ -15,7 +17,7 @@ pub(crate) fn call(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     match method {
         "clone_local_workspace" => call_clone_local_workspace(
@@ -23,14 +25,14 @@ pub(crate) fn call(
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller,
         ),
         "local_family" => call_local_family(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller,
         ),
         other => error::unsupported(other),
     }
@@ -72,7 +74,7 @@ fn call_clone_local_workspace(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "CloneLocalWorkspaceRequest")?;
     codec::require_response(method, response_message, "CloneLocalWorkspaceResponse")?;
@@ -82,19 +84,23 @@ fn call_clone_local_workspace(
         gwz_core::CloneLocalWorkspaceRequest::from_cbor,
     )?;
     let request_id = request.meta.request_id.clone();
-    let start = caller_cwd;
+    let start = caller.cwd;
     let (response, recorder): (
         gwz_core::CloneLocalWorkspaceResponse,
         operations::OperationRecorder,
-    ) = shims::backend_with_events(&request_id, |backend, operation_id, events| {
-        gwz_core::workspace_ops::handle_clone_local_workspace(
-            backend,
-            start,
-            request,
-            operation_id,
-            events,
-        )
-    })?;
+    ) = shims::backend_with_events(
+        &request_id,
+        caller.submitted,
+        |backend, operation_id, events| {
+            gwz_core::workspace_ops::handle_clone_local_workspace(
+                backend,
+                start,
+                request,
+                operation_id,
+                events,
+            )
+        },
+    )?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode CloneLocalWorkspaceResponse", || response.to_cbor())
 }
@@ -104,7 +110,7 @@ fn call_local_family(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "LocalFamilyRequest")?;
     codec::require_response(method, response_message, "LocalFamilyResponse")?;
@@ -112,17 +118,21 @@ fn call_local_family(
         gwz_core::LocalFamilyRequest::from_cbor(cbor)
     })?;
     let request_id = request.meta.request_id.clone();
-    let start = caller_cwd;
+    let start = caller.cwd;
     let (response, recorder): (gwz_core::LocalFamilyResponse, operations::OperationRecorder) =
-        shims::backend_with_events(&request_id, |backend, operation_id, events| {
-            gwz_core::workspace_ops::handle_local_family(
-                backend,
-                start,
-                request,
-                operation_id,
-                events,
-            )
-        })?;
+        shims::backend_with_events(
+            &request_id,
+            caller.submitted,
+            |backend, operation_id, events| {
+                gwz_core::workspace_ops::handle_local_family(
+                    backend,
+                    start,
+                    request,
+                    operation_id,
+                    events,
+                )
+            },
+        )?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode LocalFamilyResponse", || response.to_cbor())
 }

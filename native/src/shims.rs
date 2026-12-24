@@ -21,8 +21,13 @@ pub(crate) fn backend<T>(
     handler(&backend, operation_id(request_id)).map_err(error::model)
 }
 
+/// Runs a handler that reports events on its operation's record: the one
+/// `submit` began (`submitted`), or for a plain call one begun here. A call
+/// whose handler fails ends the record it began with that failure, so its
+/// request ID is free again once the call returns.
 pub(crate) fn backend_with_events<T>(
     request_id: &str,
+    submitted: Option<&operations::OperationRecorder>,
     handler: impl FnOnce(
         &gwz_core::git::Git2Backend,
         String,
@@ -30,10 +35,20 @@ pub(crate) fn backend_with_events<T>(
     ) -> gwz_core::model::ModelResult<T>,
 ) -> PyResult<(T, operations::OperationRecorder)> {
     let operation_id = operation_id(request_id);
-    let recorder = operations::begin(&operation_id);
-    let response =
-        backend_with_recorder(&operation_id, &recorder, handler).map_err(error::model)?;
-    Ok((response, recorder))
+    let recorder = match submitted {
+        Some(recorder) => recorder.clone(),
+        None => operations::begin(&operation_id).map_err(error::model)?,
+    };
+    match backend_with_recorder(&operation_id, &recorder, handler) {
+        Ok(response) => Ok((response, recorder)),
+        Err(failure) => {
+            // A submitted operation's failure is recorded by its worker.
+            if submitted.is_none() {
+                recorder.refuse(failure.clone());
+            }
+            Err(error::model(failure))
+        }
+    }
 }
 
 pub(crate) fn backend_with_recorder<T>(

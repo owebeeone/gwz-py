@@ -1,5 +1,7 @@
 use pyo3::PyResult;
 
+use super::Caller;
+
 use crate::{codec, error, shims};
 
 pub(crate) fn call(
@@ -7,7 +9,7 @@ pub(crate) fn call(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     match method {
         "commit" => call_commit(
@@ -15,42 +17,42 @@ pub(crate) fn call(
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller.cwd,
         ),
         "stage" => call_stage(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller.cwd,
         ),
         "pull_head" => call_pull_head(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller,
         ),
         "pull_snapshot" => call_pull_snapshot(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller,
         ),
         "push" => call_push(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller,
         ),
         "fetch" => call_fetch(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller,
         ),
         other => error::unsupported(other),
     }
@@ -103,7 +105,7 @@ fn call_pull_head(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "PullHeadRequest")?;
     codec::require_response(method, response_message, "PullHeadResponse")?;
@@ -112,9 +114,11 @@ fn call_pull_head(
         gwz_core::PullHeadRequest::from_cbor(cbor)
     })?;
     let request_id = request.meta.request_id.clone();
-    let start = caller_cwd;
-    let (response, recorder) =
-        shims::backend_with_events(&request_id, |backend, operation_id, events| {
+    let start = caller.cwd;
+    let (response, recorder) = shims::backend_with_events(
+        &request_id,
+        caller.submitted,
+        |backend, operation_id, events| {
             gwz_core::workspace_ops::handle_pull_head_with_events(
                 backend,
                 start,
@@ -122,7 +126,8 @@ fn call_pull_head(
                 operation_id,
                 events,
             )
-        })?;
+        },
+    )?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode PullHeadResponse", || response.to_cbor())
 }
@@ -132,7 +137,7 @@ fn call_pull_snapshot(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "PullSnapshotRequest")?;
     codec::require_response(method, response_message, "PullSnapshotResponse")?;
@@ -141,9 +146,11 @@ fn call_pull_snapshot(
         gwz_core::PullSnapshotRequest::from_cbor(cbor)
     })?;
     let request_id = request.meta.request_id.clone();
-    let start = caller_cwd;
-    let (response, recorder) =
-        shims::backend_with_events(&request_id, |backend, operation_id, events| {
+    let start = caller.cwd;
+    let (response, recorder) = shims::backend_with_events(
+        &request_id,
+        caller.submitted,
+        |backend, operation_id, events| {
             gwz_core::workspace_ops::handle_pull_snapshot(
                 backend,
                 start,
@@ -151,7 +158,8 @@ fn call_pull_snapshot(
                 operation_id,
                 events,
             )
-        })?;
+        },
+    )?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode PullSnapshotResponse", || response.to_cbor())
 }
@@ -161,7 +169,7 @@ fn call_push(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "PushRequest")?;
     codec::require_response(method, response_message, "PushResponse")?;
@@ -170,9 +178,11 @@ fn call_push(
         gwz_core::PushRequest::from_cbor(cbor)
     })?;
     let request_id = request.meta.request_id.clone();
-    let start = caller_cwd;
-    let (response, recorder) =
-        shims::backend_with_events(&request_id, |backend, operation_id, events| {
+    let start = caller.cwd;
+    let (response, recorder) = shims::backend_with_events(
+        &request_id,
+        caller.submitted,
+        |backend, operation_id, events| {
             gwz_core::workspace_ops::handle_push_with_events(
                 backend,
                 start,
@@ -180,7 +190,8 @@ fn call_push(
                 operation_id,
                 events,
             )
-        })?;
+        },
+    )?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode PushResponse", || response.to_cbor())
 }
@@ -190,7 +201,7 @@ fn call_fetch(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "FetchRequest")?;
     codec::require_response(method, response_message, "FetchResponse")?;
@@ -199,9 +210,11 @@ fn call_fetch(
         gwz_core::FetchRequest::from_cbor(cbor)
     })?;
     let request_id = request.meta.request_id.clone();
-    let start = caller_cwd;
-    let (response, recorder) =
-        shims::backend_with_events(&request_id, |backend, operation_id, events| {
+    let start = caller.cwd;
+    let (response, recorder) = shims::backend_with_events(
+        &request_id,
+        caller.submitted,
+        |backend, operation_id, events| {
             gwz_core::workspace_ops::handle_fetch_with_events(
                 backend,
                 start,
@@ -209,7 +222,8 @@ fn call_fetch(
                 operation_id,
                 events,
             )
-        })?;
+        },
+    )?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode FetchResponse", || response.to_cbor())
 }
