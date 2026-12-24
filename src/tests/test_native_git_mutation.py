@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
+import sys
 from pathlib import Path
 
+import pytest
+
+from gwz.errors import GwzOperationError
 from gwz.protocol.generated import AggregateStatus, MemberStatus, PlannedAction
 
 from native_helpers import (
@@ -64,6 +69,41 @@ def test_native_pull_head_dry_run_noops_without_fetch_remote(tmp_path: Path) -> 
     assert member.status is MemberStatus.noop
     assert member.planned is not None
     assert member.planned.action is PlannedAction.noop
+
+
+def test_native_pull_head_reports_a_member_that_fails_as_a_row(tmp_path: Path) -> None:
+    """Another Git process holds the member's branch, which no check before the update
+    sees: the error carries the member's row and its state, and the CLI exits 1."""
+    root = tmp_path / "workspace"
+    repo, before = create_workspace_with_member(root)
+    client = native_client(root)
+    remote = tmp_path / "origin.git"
+    init_bare_repo(remote)
+    git(repo, "remote", "add", "origin", str(remote))
+    asyncio.run(client.repo_sync("repos/app"))
+    after = commit_file(repo, "README.md", "two\n", "second")
+    git(repo, "push", "origin", "main")
+    git(repo, "reset", "--hard", before)
+    (repo / ".git/refs/heads/main.lock").write_text("", encoding="utf-8")
+
+    with pytest.raises(GwzOperationError) as raised:
+        asyncio.run(client.pull_head(paths=["repos/app"]))
+
+    assert raised.value.aggregate_status is AggregateStatus.failed
+    member = raised.value.response.response.members[0]
+    assert member.status is MemberStatus.failed
+    assert member.error is not None and "main.lock" in member.error.message
+    assert member.state is not None and member.state.commit == before
+    command = [sys.executable, "-m", "gwz.cli", "--root", str(root), "pull"]
+    result = subprocess.run(command, cwd=root, check=False, capture_output=True, text=True)
+    assert result.returncode == 1, result.stderr
+    assert "main.lock" in result.stdout + result.stderr
+
+    (repo / ".git/refs/heads/main.lock").unlink()
+    pulled = asyncio.run(client.pull_head(paths=["repos/app"]))
+
+    assert pulled.response.meta.aggregate_status is AggregateStatus.ok
+    assert git(repo, "rev-parse", "HEAD") == after
 
 
 def test_native_push_dry_run_and_push_to_local_bare_remote(tmp_path: Path) -> None:
