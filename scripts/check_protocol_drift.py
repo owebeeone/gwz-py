@@ -219,7 +219,14 @@ PRE_LOG_WIRE_FINGERPRINT = (
     # IR, through this driver's own projection, reproduced the previous pin
     # below exactly.
     #   was: sha256:4d377a496c8905293b5e9b53392b70867cf6dafccbb623841a623dbd2d555f14
-    "sha256:671c7756edcf9a47a42568fc913bac12881361334d8dfdcb113d8af54ed780c7"
+    #
+    # Moved deliberately again on 2026-12-26, when a call to a remote began to say how
+    # its connection came about: it adds exactly the message TransportConnection and the
+    # optional field TransportObservation.connection (slot 9). MEASURED additive, not
+    # assumed, and measured here rather than taken on gwz-core's word: removing exactly
+    # those two from this driver's own packaged IR reproduced the previous pin below exactly.
+    #   was: sha256:671c7756edcf9a47a42568fc913bac12881361334d8dfdcb113d8af54ed780c7
+    "sha256:f15ce59f6c6d3bff528b38ae75a1bcb8baf322521491e43ca7d125697955ad97"
 )
 
 

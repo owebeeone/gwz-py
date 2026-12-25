@@ -32,8 +32,8 @@ fn provenance() -> &'static str {
 /// are `git commit` and `git tag` with their hooks and signers, and their work with
 /// remotes. It works once: a call that is given it afterwards starts neither.
 ///
-/// libgit2 cannot be stopped while it waits for a server, and the call returns when
-/// libgit2 does. That can be as late as the call's time limit, if it has one.
+/// A connection over SSH ends at once. libgit2 cannot be stopped while it waits for an
+/// HTTP server, and the call returns when libgit2 does. That can be as late as the call's time limit, if it has one.
 #[pyclass(frozen)]
 struct Cancel(gwz_core::git::Cancel);
 

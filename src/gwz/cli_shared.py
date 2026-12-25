@@ -338,7 +338,7 @@ def add_global_options(
         dest=f"{dest_prefix}verbose",
         action="store_true",
         default=bool_default,
-        help="Show transport authentication diagnostics in human output",
+        help="Show how each remote was signed in to, its SSH connections and their times",
     )
     parser.add_argument(
         "--ssh-timeout",

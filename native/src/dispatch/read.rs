@@ -58,9 +58,9 @@ pub(crate) fn call(
                 })?;
             let request_id = request.meta.request_id.clone();
             let start = caller.cwd;
-            let response = shims::no_backend(&request_id, |operation_id| {
+            let response = shims::backend(&request_id, |backend, operation_id| {
                 gwz_core::workspace_ops::handle_remote_identity(
-                    &gwz_core::git::Git2Backend::new(),
+                    backend,
                     start,
                     request,
                     operation_id,

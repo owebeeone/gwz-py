@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use pyo3::PyResult;
 
 use crate::{dispatch::Caller, error, operations};
@@ -22,8 +24,18 @@ pub(crate) struct Programs {
 }
 
 impl Programs {
+    /// For one operation. Its connections over SSH end with it, however long the
+    /// process goes on.
     fn backend(&self) -> gwz_core::git::Git2Backend {
-        gwz_core::git::Git2Backend::for_operation(self.cancel.clone(), self.terminal.clone())
+        let backend =
+            gwz_core::git::Git2Backend::for_operation(self.cancel.clone(), self.terminal.clone());
+        let silence = gwz_core::git::server_silence();
+        match gwz_ssh::Settings::from_environment(silence) {
+            Some(settings) => backend
+                .with_home(settings.home.clone())
+                .reaching_remotes_through(Arc::new(gwz_ssh::Ssh::new(settings))),
+            None => backend,
+        }
     }
 
     /// For the calls to remotes. Each is waited for: the process goes on.
@@ -45,8 +57,7 @@ pub(crate) fn backend<T>(
     request_id: &str,
     handler: impl FnOnce(&gwz_core::git::Git2Backend, String) -> gwz_core::model::ModelResult<T>,
 ) -> PyResult<T> {
-    let backend = gwz_core::git::Git2Backend::new();
-    handler(&backend, operation_id(request_id)).map_err(error::model)
+    handler(&Programs::default().backend(), operation_id(request_id)).map_err(error::model)
 }
 
 /// Runs a handler that reports events on its operation's record: the one
@@ -88,6 +99,9 @@ pub(crate) fn backend_with_recorder<T>(
         &dyn gwz_core::operation::EventSink,
     ) -> gwz_core::model::ModelResult<T>,
 ) -> gwz_core::model::ModelResult<T> {
-    let backend = gwz_core::git::Git2Backend::new();
-    handler(&backend, operation_id.to_owned(), recorder)
+    handler(
+        &Programs::default().backend(),
+        operation_id.to_owned(),
+        recorder,
+    )
 }

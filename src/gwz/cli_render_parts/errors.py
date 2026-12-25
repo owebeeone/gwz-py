@@ -6,7 +6,7 @@ from typing import Any
 
 from ..protocol.generated import OperationResult
 from .common import enum_label
-from .machine import merge_error_json, record_context_json, json_default, transport_human_lines
+from .machine import merge_error_json, record_context_json, drop_connections, json_default, transport_human_lines
 
 
 def render_error(
@@ -14,6 +14,8 @@ def render_error(
 ) -> str:
     meta = getattr(error, "response_meta", None)
     if json_mode:
+        if not show_transport:
+            drop_connections(meta)
         operation_errors = getattr(error, "member_errors", None) or []
         if operation_errors:
             errors = [merge_error_json(item) for item in operation_errors]

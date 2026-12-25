@@ -204,7 +204,7 @@ def test_native_transport_capabilities_are_typed_and_version_checked() -> None:
 
     response = asyncio.run(read("gwz.protocol/v0"))
     assert response.file_identity is True
-    assert response.exact_agent_identity is False
+    assert response.exact_agent_identity is True
     with pytest.raises(GwzBridgeError):
         asyncio.run(read("gwz.protocol/future"))
 

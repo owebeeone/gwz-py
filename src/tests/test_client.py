@@ -685,7 +685,7 @@ def test_transport_capability_controls_operation_submission(supported: bool, str
             if method == "transport_capabilities":
                 self.calls.append((method, request_message, response_message, request))
                 return TransportCapabilitiesResponse(
-                    file_identity=supported, exact_agent_identity=False,
+                    file_identity=supported, exact_agent_identity=supported,
                 )
             return await super().call(method, request_message, response_message, request)
 

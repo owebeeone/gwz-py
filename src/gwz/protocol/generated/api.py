@@ -717,6 +717,15 @@ class TransportCapabilitiesResponse:
     exact_agent_identity: bool
 
 @dataclass(slots=True)
+class TransportConnection:
+    reused: bool
+    attempts: int
+    waiting_ms: int
+    connecting_ms: int
+    signing_in_ms: int
+    transferring_ms: int
+
+@dataclass(slots=True)
 class TransportObservation:
     repository_path: str
     remote: str
@@ -726,6 +735,7 @@ class TransportObservation:
     credential_offered: bool
     authenticated: bool | None
     public_key_fingerprint: str | None
+    connection: TransportConnection | None
 
 @dataclass(slots=True)
 class MemberUrlResolution:

@@ -252,19 +252,42 @@ def json_fields(value: Any, *names: str) -> dict[str, Any]:
     return {name: getattr(value, name) for name in names}
 
 
+def drop_connections(meta: Any) -> None:
+    """Leave out what only --verbose shows in the output for machines."""
+    for row in getattr(meta, "transport", None) or []:
+        row.connection = None
+
+
 def transport_human_lines(rows: Any) -> list[str]:
-    lines = []
+    """One line for each remote of a repository, whatever the number of calls."""
+    remotes: dict[tuple[str, str], list[Any]] = {}
     for row in rows:
-        method = row.credential_method.name
-        if method == "unknown" and not row.credential_offered:
-            continue
-        authenticated = "unknown" if row.authenticated is None else "yes" if row.authenticated else "no"
-        line = (
-            f"{row.repository_path} {row.remote}: credential={method} "
-            f"source={row.selection_source.name} offered={str(row.credential_offered).lower()} "
-            f"authenticated={authenticated}"
+        remotes.setdefault((row.repository_path, row.remote), []).append(row)
+    lines = (_remote_human_line(calls) for calls in remotes.values())
+    return [line for line in lines if line is not None]
+
+
+def _remote_human_line(calls: list[Any]) -> str | None:
+    # The last that signed in, or tried to.
+    row = next((row for row in reversed(calls) if row.credential_offered), calls[-1])
+    connections = [row.connection for row in calls if row.connection is not None]
+    method = row.credential_method.name
+    if method == "unknown" and not row.credential_offered and not connections:
+        return None
+    authenticated = "unknown" if row.authenticated is None else "yes" if row.authenticated else "no"
+    line = (
+        f"{row.repository_path} {row.remote}: credential={method} "
+        f"source={row.selection_source.name} offered={str(row.credential_offered).lower()} "
+        f"authenticated={authenticated}"
+    )
+    if row.public_key_fingerprint is not None:
+        line += f" fingerprint={row.public_key_fingerprint}"
+    if connections:
+        reused = sum(connection.reused for connection in connections)
+        line += (
+            f" calls={len(connections)} opened={len(connections) - reused} reused={reused}"
+            f" attempts={sum(connection.attempts for connection in connections)}"
         )
-        if row.public_key_fingerprint is not None:
-            line += f" fingerprint={row.public_key_fingerprint}"
-        lines.append(line)
-    return lines
+        for name in ("waiting", "connecting", "signing_in", "transferring"):
+            line += f" {name}={sum(getattr(it, f'{name}_ms') for it in connections)}ms"
+    return line
