@@ -100,7 +100,7 @@ need `--bootstrap-release`.
    - Verifies the matching gwz-core and gwz-cli tags exist.
    - Stops, naming them, if crates.io lacks a crate that `main` takes from a
      path, at the version of main's `Cargo.lock`. Publish it from its repository
-     first (`gwz-crates`, `git2-rs`: workflow `publish.yml`).
+     first (`gwz-crates`: workflow `publish.yml`; `git2-rs`: its `RELEASE.md`).
    - Creates a temporary worktree for the gwz-py `release` branch.
    - Merges `main` into `release`.
    - Sets the Cargo package version to `X.Y.Z`.
