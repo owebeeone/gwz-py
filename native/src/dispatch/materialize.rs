@@ -1,5 +1,7 @@
 use pyo3::PyResult;
 
+use super::Caller;
+
 use crate::codec;
 use crate::{error, shims};
 
@@ -8,7 +10,7 @@ pub(crate) fn call(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     match method {
         "materialize" => call_materialize(
@@ -16,49 +18,49 @@ pub(crate) fn call(
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller,
         ),
         "clone_workspace" => call_clone_workspace(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller,
         ),
         "clone_repo_member" => call_clone_repo_member(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller,
         ),
         "attach_repo_member" => call_attach_repo_member(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller,
         ),
         "snapshot" => call_snapshot(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller.cwd,
         ),
         "tag" => call_tag(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller.cwd,
         ),
         "capture" => call_capture(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller.cwd,
         ),
         other => error::unsupported(other),
     }
@@ -69,7 +71,7 @@ fn call_materialize(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "MaterializeRequest")?;
     codec::require_response(method, response_message, "MaterializeResponse")?;
@@ -78,9 +80,11 @@ fn call_materialize(
         gwz_core::MaterializeRequest::from_cbor(cbor)
     })?;
     let request_id = request.meta.request_id.clone();
-    let start = caller_cwd;
-    let (response, recorder) =
-        shims::backend_with_events(&request_id, |backend, operation_id, events| {
+    let start = caller.cwd;
+    let (response, recorder) = shims::backend_with_events(
+        &request_id,
+        caller.submitted,
+        |backend, operation_id, events| {
             gwz_core::workspace_ops::handle_materialize(
                 backend,
                 start,
@@ -88,7 +92,8 @@ fn call_materialize(
                 operation_id,
                 events,
             )
-        })?;
+        },
+    )?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode MaterializeResponse", || response.to_cbor())
 }
@@ -98,7 +103,7 @@ fn call_clone_workspace(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "CloneWorkspaceRequest")?;
     codec::require_response(method, response_message, "CloneWorkspaceResponse")?;
@@ -107,16 +112,19 @@ fn call_clone_workspace(
         gwz_core::CloneWorkspaceRequest::from_cbor(cbor)
     })?;
     let request_id = request.meta.request_id.clone();
-    let (response, recorder) =
-        shims::backend_with_events(&request_id, |backend, operation_id, events| {
+    let (response, recorder) = shims::backend_with_events(
+        &request_id,
+        caller.submitted,
+        |backend, operation_id, events| {
             gwz_core::workspace_ops::handle_clone_workspace_request(
                 backend,
-                caller_cwd,
+                caller.cwd,
                 request,
                 operation_id,
                 events,
             )
-        })?;
+        },
+    )?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode CloneWorkspaceResponse", || response.to_cbor())
 }
@@ -126,7 +134,7 @@ fn call_clone_repo_member(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "CloneRepoMemberRequest")?;
     codec::require_response(method, response_message, "CloneRepoMemberResponse")?;
@@ -135,9 +143,11 @@ fn call_clone_repo_member(
         gwz_core::CloneRepoMemberRequest::from_cbor(cbor)
     })?;
     let request_id = request.meta.request_id.clone();
-    let start = caller_cwd;
-    let (response, recorder) =
-        shims::backend_with_events(&request_id, |backend, operation_id, events| {
+    let start = caller.cwd;
+    let (response, recorder) = shims::backend_with_events(
+        &request_id,
+        caller.submitted,
+        |backend, operation_id, events| {
             gwz_core::workspace_ops::handle_clone_repo_member(
                 backend,
                 start,
@@ -145,7 +155,8 @@ fn call_clone_repo_member(
                 operation_id,
                 events,
             )
-        })?;
+        },
+    )?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode CloneRepoMemberResponse", || response.to_cbor())
 }
@@ -155,7 +166,7 @@ fn call_attach_repo_member(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "AttachRepoMemberRequest")?;
     codec::require_response(method, response_message, "AttachRepoMemberResponse")?;
@@ -164,9 +175,11 @@ fn call_attach_repo_member(
         gwz_core::AttachRepoMemberRequest::from_cbor(cbor)
     })?;
     let request_id = request.meta.request_id.clone();
-    let start = caller_cwd;
-    let (response, recorder) =
-        shims::backend_with_events(&request_id, |backend, operation_id, events| {
+    let start = caller.cwd;
+    let (response, recorder) = shims::backend_with_events(
+        &request_id,
+        caller.submitted,
+        |backend, operation_id, events| {
             gwz_core::workspace_ops::handle_attach_repo_member(
                 backend,
                 start,
@@ -174,7 +187,8 @@ fn call_attach_repo_member(
                 operation_id,
                 events,
             )
-        })?;
+        },
+    )?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode AttachRepoMemberResponse", || response.to_cbor())
 }

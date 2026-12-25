@@ -36,7 +36,18 @@ async with Client(root=Path(".")) as client:
 ```
 
 Long-running operations such as clone, materialize, pull, and push also expose
-streaming forms for operation progress events.
+streaming forms for operation progress events. Transfer progress arrives at most
+once per member every 100 ms, as in gwz-cli; pass `progress_min_interval_ms=0`
+to receive every update. A `request_id` you choose must not match that of an
+operation still running; once it has ended, the ID may be used again.
+
+Every method except `log` raises `gwz.GwzOperationError` when the aggregate
+status is not `ok`, `noop` or `accepted`. The exception keeps the typed
+response in `response`. Its `member_errors` is the response's top-level
+`errors`: on a `partial`, `failed` or `rejected` result it holds, first, the
+error of each member that failed or was refused; on a `partial` result, the
+other members succeeded
+([Failed, rejected and partial results](https://owebeeone.github.io/gwz-cli/MachineOutput/#failed-rejected-and-partial-results)).
 
 ## Python CLI
 
@@ -123,6 +134,10 @@ Check or regenerate the protocol API against the sibling `gwz-core` checkout:
 python scripts/check_protocol_drift.py
 python scripts/regen_protocol.py --check
 ```
+
+`cargo test` runs the extension's Rust unit tests. They link the libpython of
+the interpreter PyO3 finds, an active virtualenv's or the `python` on `PATH`;
+maturin builds the extension itself without libpython.
 
 The release smoke test builds and repairs a wheel, installs it in a fresh
 environment, exercises the installed CLI against a workspace fixture, and

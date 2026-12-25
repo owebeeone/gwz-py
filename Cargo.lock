@@ -293,13 +293,15 @@ dependencies = [
 
 [[package]]
 name = "gwz-copy-contract"
-version = "0.0.11"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
+version = "0.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8caae6328aa3d1ebf4af589ec0e7a21bcf734858d8b02a4d89b7802eb670fd21"
 
 [[package]]
 name = "gwz-core"
-version = "1.0.20"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
+version = "1.0.22"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73455da04d1240b26cab123740399ec10a14a90eb0a54579ff57648301459978"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
@@ -338,13 +340,15 @@ dependencies = [
 
 [[package]]
 name = "gwz-family-model"
-version = "0.0.11"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
+version = "0.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a114a8e6eec594c00a2100e574af8a789cd8d6e8b11712378bce6967d91a0d52"
 
 [[package]]
 name = "gwz-family-store"
-version = "0.0.11"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
+version = "0.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6b3b5b52411e69b28fece0cfa0c895a6130da3fb9d4f60239ec6c7c685bec71e"
 dependencies = [
  "gwz-family-model",
  "gwz-family-store-contract",
@@ -354,24 +358,27 @@ dependencies = [
 
 [[package]]
 name = "gwz-family-store-contract"
-version = "0.0.11"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
+version = "0.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e557ed43f20f3f514c2740d3c07768e69d19db722a5346ed477eec1ca6baa82a"
 dependencies = [
  "gwz-family-model",
 ]
 
 [[package]]
 name = "gwz-history-check"
-version = "0.0.11"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
+version = "0.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b13a12d70e9cbb5f3aa33c59fc26464058f0ec6af6e636e29dd2fb855d4588af"
 dependencies = [
  "gwz-repo-contract",
 ]
 
 [[package]]
 name = "gwz-local-disposal"
-version = "0.0.11"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
+version = "0.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8b0a3a45a7cc9e79374bc09f4c8be17782744248c9386ab539c3597747701922"
 dependencies = [
  "gwz-family-model",
  "gwz-family-store-contract",
@@ -381,8 +388,9 @@ dependencies = [
 
 [[package]]
 name = "gwz-local-import"
-version = "0.0.11"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
+version = "0.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6d24c7ac3d1050adc045fed9f7ec16f57d2b301b25276778858c425f2790d1e6"
 dependencies = [
  "gwz-family-model",
  "gwz-repo-contract",
@@ -390,7 +398,7 @@ dependencies = [
 
 [[package]]
 name = "gwz-py"
-version = "1.0.21"
+version = "1.0.22"
 dependencies = [
  "gwz-core",
  "pyo3",
@@ -398,8 +406,9 @@ dependencies = [
 
 [[package]]
 name = "gwz-refcopy"
-version = "0.0.11"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
+version = "0.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ea0d64cc419a59ed9800d7712b29b462c5a46b5729588272a71c6bf798044817"
 dependencies = [
  "gwz-copy-contract",
  "libc",
@@ -409,21 +418,24 @@ dependencies = [
 
 [[package]]
 name = "gwz-repo-contract"
-version = "0.0.11"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
+version = "0.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "24f2512975a6ed749fa50d346adc97065b7f91110555e0fe5c3d7d2d3525913d"
 
 [[package]]
 name = "gwz-repo-factory"
-version = "0.0.11"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
+version = "0.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dbcf38f35ebd74d42463417b8c32f9ea768e441a1a941ec28014ac115e2b2d1a"
 dependencies = [
  "gwz-repo-contract",
 ]
 
 [[package]]
 name = "gwz-repo-inspect"
-version = "0.0.11"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
+version = "0.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e8c6725396fc0982807c344db153848f2909982d70e7d3f8ed5fb33fcc28bed"
 dependencies = [
  "git2",
  "gwz-repo-contract",
@@ -431,16 +443,18 @@ dependencies = [
 
 [[package]]
 name = "gwz-work-detector"
-version = "0.0.11"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
+version = "0.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1bc72abf2aec9f58e1e210446ce23becee907a7d7e585cb9e374ea2845e6622d"
 dependencies = [
  "gwz-repo-contract",
 ]
 
 [[package]]
 name = "gwz-workspace-install"
-version = "0.0.11"
-source = "git+https://github.com/owebeeone/gwz-core?tag=v1.0.20#6c8151cf390b55818315e2f81f00251714abbcad"
+version = "0.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c6f2ce38a8cb7bb1bd75cadc5e0e11279f1f45f6dfca95e05874983d4df02f1"
 dependencies = [
  "gwz-copy-contract",
  "gwz-family-model",

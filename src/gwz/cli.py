@@ -32,7 +32,7 @@ from .cli_shared import (
 )
 from .client import Client
 from .errors import GwzError, GwzOperationError
-from .protocol.generated import MergeResponse, PushResponse
+from .protocol.generated import MergeResponse, PullHeadResponse, PushResponse
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -114,9 +114,9 @@ def _renderable_operation_response(args: argparse.Namespace, exc: GwzOperationEr
     response = exc.response
     if isinstance(response, MergeResponse):
         return response
-    # A failed or refused push says why on its rows (push plan §3.6), which only
-    # the rendered response shows.
-    if isinstance(response, PushResponse):
+    # A failed or refused push (push plan §3.6) and a pull that lost a member say why
+    # on their rows, which only the rendered response shows.
+    if isinstance(response, (PullHeadResponse, PushResponse)):
         return response
     if (
         getattr(args, "command", None) == "status"

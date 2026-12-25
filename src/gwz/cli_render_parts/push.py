@@ -34,10 +34,13 @@ def noop_reason_human_lines(response: Any) -> list[str]:
 
 
 def error_human_lines(response: Any) -> list[str]:
-    """One line per push row that failed or was refused, with core's message. A root
-    refused for a missing dependency names the member, the commit and the remedies
+    """One line per push or pull row that failed or was refused, with core's message. A
+    root refused for a missing dependency names the member, the commit and the remedies
     (push plan §3.6)."""
-    if not is_response(response, "PushResponse", "push"):
+    if not (
+        is_response(response, "PushResponse", "push")
+        or is_response(response, "PullHeadResponse", "pull_head")
+    ):
         return []
     lines = []
     for member in getattr(getattr(response, "response", None), "members", None) or []:

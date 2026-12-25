@@ -1,13 +1,15 @@
 use pyo3::PyResult;
 
+use super::Caller;
+
 use crate::{codec, error, shims};
 
-pub(crate) fn call(
+/// The transport methods carry no request metadata and use no directory.
+pub(crate) fn call_transport(
     method: &str,
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
 ) -> PyResult<Vec<u8>> {
     match method {
         "configure_transport_runtime" => {
@@ -20,25 +22,6 @@ pub(crate) fn call(
             let response = gwz_core::protocol::transport_capabilities::configure_runtime(request)
                 .map_err(error::model)?;
             codec::encode_message("encode TransportRuntimeResponse", || response.to_cbor())
-        }
-        "remote_identity" => {
-            codec::require_request(method, request_message, "RemoteIdentityRequest")?;
-            codec::require_response(method, response_message, "RemoteIdentityResponse")?;
-            let request =
-                codec::decode_message(request_bytes, "decode RemoteIdentityRequest", |cbor| {
-                    gwz_core::RemoteIdentityRequest::from_cbor(cbor)
-                })?;
-            let request_id = request.meta.request_id.clone();
-            let start = caller_cwd;
-            let response = shims::no_backend(&request_id, |operation_id| {
-                gwz_core::workspace_ops::handle_remote_identity(
-                    &gwz_core::git::Git2Backend::new(),
-                    start,
-                    request,
-                    operation_id,
-                )
-            })?;
-            codec::encode_message("encode RemoteIdentityResponse", || response.to_cbor())
         }
         "transport_capabilities" => {
             codec::require_request(method, request_message, "TransportCapabilitiesRequest")?;
@@ -54,6 +37,37 @@ pub(crate) fn call(
                 response.to_cbor()
             })
         }
+        other => Err(error::unsupported_method(other)),
+    }
+}
+
+pub(crate) fn call(
+    method: &str,
+    request_message: &str,
+    response_message: &str,
+    request_bytes: &[u8],
+    caller: &Caller<'_>,
+) -> PyResult<Vec<u8>> {
+    match method {
+        "remote_identity" => {
+            codec::require_request(method, request_message, "RemoteIdentityRequest")?;
+            codec::require_response(method, response_message, "RemoteIdentityResponse")?;
+            let request =
+                codec::decode_message(request_bytes, "decode RemoteIdentityRequest", |cbor| {
+                    gwz_core::RemoteIdentityRequest::from_cbor(cbor)
+                })?;
+            let request_id = request.meta.request_id.clone();
+            let start = caller.cwd;
+            let response = shims::no_backend(&request_id, |operation_id| {
+                gwz_core::workspace_ops::handle_remote_identity(
+                    &gwz_core::git::Git2Backend::new(),
+                    start,
+                    request,
+                    operation_id,
+                )
+            })?;
+            codec::encode_message("encode RemoteIdentityResponse", || response.to_cbor())
+        }
         "create_workspace" => {
             call_create_workspace(method, request_message, response_message, request_bytes)
         }
@@ -62,56 +76,56 @@ pub(crate) fn call(
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller,
         ),
         "add_existing_repo" => call_add_existing_repo(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller.cwd,
         ),
         "create_repo" => call_create_repo(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller.cwd,
         ),
         "repo_sync" => call_repo_sync(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller.cwd,
         ),
         "detach_repo_member" => call_detach_repo_member(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller.cwd,
         ),
         "status" => call_status(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller.cwd,
         ),
         "ls" | "resolve_forall_targets" => call_ls(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller.cwd,
         ),
         "list_snapshots" => call_list_snapshots(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller.cwd,
         ),
         other => error::unsupported(other),
     }
@@ -141,7 +155,7 @@ fn call_init_from_sources(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "InitFromSourcesRequest")?;
     codec::require_response(method, response_message, "InitFromSourcesResponse")?;
@@ -150,9 +164,11 @@ fn call_init_from_sources(
         gwz_core::InitFromSourcesRequest::from_cbor(cbor)
     })?;
     let request_id = request.meta.request_id.clone();
-    let start = caller_cwd;
-    let (response, recorder) =
-        shims::backend_with_events(&request_id, |backend, operation_id, events| {
+    let start = caller.cwd;
+    let (response, recorder) = shims::backend_with_events(
+        &request_id,
+        caller.submitted,
+        |backend, operation_id, events| {
             gwz_core::workspace_ops::handle_init_from_sources(
                 backend,
                 start,
@@ -160,7 +176,8 @@ fn call_init_from_sources(
                 operation_id,
                 events,
             )
-        })?;
+        },
+    )?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode InitFromSourcesResponse", || response.to_cbor())
 }

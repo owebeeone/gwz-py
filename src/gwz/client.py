@@ -3,14 +3,17 @@ from __future__ import annotations
 import inspect
 import itertools
 from collections.abc import AsyncIterator, Iterable, Sequence
+from dataclasses import fields, replace
 from pathlib import Path
 from typing import Any
 
 from .bridge import CoreBridge, DiffLogRead, LogOutputRead, NativeCoreBridge
 from .errors import GwzBridgeError
 from .client_helpers import (
+    caller_directory as _caller_directory,
     enum_value as _enum_value,
     materialize_target as _target,
+    path_text as _path_text,
     raise_for_response,
     request_id as _request_id,
     sources as _sources,
@@ -124,6 +127,11 @@ from .protocol.generated import (
 
 SCHEMA_VERSION = "gwz.protocol/v0"
 
+# At most one member_progress event per member per 100 ms, the default gwz-cli
+# sends too. Core applies no limit when the field is absent, and libgit2 reports
+# every object it indexes. 0 asks for every update.
+DEFAULT_PROGRESS_MIN_INTERVAL_MS = 100
+
 # diff.output cursor-loop delivery states. `data` yields and advances; `expired`
 # resumes from the returned cursor; the terminal states stop the loop.
 _DIFF_OUTPUT_TERMINAL_STATES = frozenset({"eof", "closed", "failed"})
@@ -151,6 +159,14 @@ def _validate_member_id(value: str) -> None:
         raise ValueError(
             "member id must start with mem_ and contain only portable characters"
         )
+
+
+def _without_progress_interval(policy: OperationPolicy) -> OperationPolicy | None:
+    """The policy without the interval; None if nothing else is set."""
+    policy = replace(policy, progress_min_interval_ms=None)
+    if all(getattr(policy, field.name) is None for field in fields(policy)):
+        return None
+    return policy
 
 
 class Client:
@@ -204,7 +220,7 @@ class Client:
     ) -> RequestMeta:
         # Capture this exactly once.  All caller-relative request locations use
         # this base, and the same value crosses the native/worker boundary.
-        caller_cwd = Path.cwd().resolve()
+        caller_cwd = _caller_directory()
         selected_member_ids = list(member_ids)
         selected_paths = list(paths)
         selected_targets = list(targets)
@@ -227,30 +243,18 @@ class Client:
                 exclude_targets=selected_exclude_targets,
             )
 
-        policy = None
-        if any(
-            value is not None
-            for value in (
-                partial,
-                destructive,
-                sync,
-                unsupported_member,
-                remote,
-                concurrency,
-                progress_min_interval_ms,
-                max_connections_per_host,
-            )
-        ):
-            policy = OperationPolicy(
-                partial=PartialBehavior.partial if partial else None,
-                destructive=DestructiveBehavior.allow if destructive else None,
-                sync=_enum_value(SyncBehavior, sync),
-                unsupported_member=_enum_value(UnsupportedMemberBehavior, unsupported_member),
-                remote=remote,
-                concurrency=concurrency,
-                progress_min_interval_ms=progress_min_interval_ms,
-                max_connections_per_host=max_connections_per_host,
-            )
+        if progress_min_interval_ms is None:
+            progress_min_interval_ms = DEFAULT_PROGRESS_MIN_INTERVAL_MS
+        policy = OperationPolicy(
+            partial=PartialBehavior.partial if partial else None,
+            destructive=DestructiveBehavior.allow if destructive else None,
+            sync=_enum_value(SyncBehavior, sync),
+            unsupported_member=_enum_value(UnsupportedMemberBehavior, unsupported_member),
+            remote=remote,
+            concurrency=concurrency,
+            progress_min_interval_ms=progress_min_interval_ms,
+            max_connections_per_host=max_connections_per_host,
+        )
 
         raw_root = Path(root) if root is not None else self.root
         effective_root = (
@@ -263,7 +267,11 @@ class Client:
         workspace = None
         if effective_root is not None or workspace_id is not None:
             workspace = WorkspaceRef(
-                root=str(effective_root) if effective_root is not None else None,
+                root=(
+                    _path_text(effective_root, "workspace root")
+                    if effective_root is not None
+                    else None
+                ),
                 workspace_id=workspace_id,
             )
 
@@ -279,7 +287,9 @@ class Client:
             # Capture at request construction, before a bridge call can detach
             # or submit work to another thread.  This is transport data, not a
             # late lookup by the receiving native worker.
-            invocation=InvocationContext(caller_cwd=str(caller_cwd)),
+            invocation=InvocationContext(
+                caller_cwd=_path_text(caller_cwd, "working directory")
+            ),
         )
 
     async def _require_transport_capability(self, request: Any) -> None:
@@ -363,7 +373,7 @@ class Client:
     ) -> CreateWorkspaceResponse:
         root = Path(workspace_root).resolve() if workspace_root is not None else self.root
         if root is None:
-            root = Path.cwd().resolve()
+            root = _caller_directory()
         request = CreateWorkspaceRequest(
             meta=self.meta(root=root, **meta),
             workspace_root=str(root or ""),
@@ -796,7 +806,10 @@ class Client:
     ) -> StageResponse:
         request = StageRequest(
             meta=self.meta(**meta),
-            cwd=str(Path(cwd).resolve() if cwd is not None else Path.cwd()),
+            cwd=_path_text(
+                Path(cwd).resolve() if cwd is not None else _caller_directory(),
+                "stage working directory",
+            ),
             pathspecs=list(pathspecs),
             all=all,
         )
@@ -989,8 +1002,13 @@ class Client:
         dry_run: bool | None,
         **meta: Any,
     ) -> MergeRequest:
+        request_meta = self.meta(dry_run=dry_run, **meta)
+        # Core refuses a progress interval on merge, which transfers nothing:
+        # send only one the caller passed, so the refusal names it.
+        if meta.get("progress_min_interval_ms") is None:
+            request_meta.policy = _without_progress_interval(request_meta.policy)
         return MergeRequest(
-            meta=self.meta(dry_run=dry_run, **meta),
+            meta=request_meta,
             op=_enum_value(MergeOp, op),
             source_ref=source_ref,
             merge_id=merge_id,
