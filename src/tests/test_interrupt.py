@@ -348,7 +348,7 @@ def test_a_program_ends_a_fetch_and_goes_on(
     asyncio.run(main())
 
 
-@pytest.mark.parametrize("how", ["the bridge", "asyncio"])
+@pytest.mark.parametrize("how", ["the bridge", "asyncio", "the bridge, then asyncio"])
 def test_a_program_ends_a_submitted_fetch(
     workspace: Path, silent: socket.socket, how: str
 ) -> None:
@@ -361,14 +361,14 @@ def test_a_program_ends_a_submitted_fetch(
 
             fetch = asyncio.create_task(listen())
             connection = await asyncio.to_thread(asked, silent)
-            if how == "asyncio":
-                fetch.cancel()
-            else:
+            if how.startswith("the bridge"):
                 assert client.bridge.cancel()
+            if how.endswith("asyncio"):
+                fetch.cancel()
             await asyncio.sleep(0.3)
             assert not fetch.done()
             connection.close()
-            if how == "asyncio":
+            if how.endswith("asyncio"):
                 with pytest.raises(asyncio.CancelledError):
                     await fetch
             else:

@@ -274,6 +274,9 @@ class NativeCoreBridge:
         operation, as by `cancel`. `CancelledError` then comes once it has ended.
         """
 
+        # `cancel` drops it from `_running`; a later asyncio cancel still has to wait.
+        cancel = self._running.get(operation_id)
+
         async def _events() -> AsyncIterator[Any]:
             message_name = event_message_name()
             if not hasattr(self._native, "wait_events"):
@@ -286,7 +289,7 @@ class NativeCoreBridge:
                 try:
                     event_bytes, complete = await self._wait_event_bytes(operation_id, next_sequence)
                 except asyncio.CancelledError:
-                    cancel = self._running.pop(operation_id, None)
+                    self._running.pop(operation_id, None)
                     ended = cancel is None or not cancel.cancel()
                     while not ended:
                         _, ended = await self._wait_event_bytes(operation_id, 2**63 - 1)
