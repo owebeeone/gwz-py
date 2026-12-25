@@ -32,6 +32,10 @@ jobs:
           repository: owebeeone/gwz-core
           path: gwz-core
 
+      - name: Check out gwz-crates and git2-rs beside them
+        shell: bash
+        run: bash gwz-py/.github/checkout-neighbours.sh
+
       - name: Checkout gwz-cli
         uses: actions/checkout@v5
         with:
@@ -122,6 +126,10 @@ jobs:
           repository: owebeeone/gwz-core
           path: gwz-core
 
+      - name: Check out gwz-crates and git2-rs beside them
+        shell: bash
+        run: bash gwz-py/.github/checkout-neighbours.sh
+
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
@@ -157,6 +165,10 @@ jobs:
         with:
           repository: owebeeone/gwz-core
           path: gwz-core
+
+      - name: Check out gwz-crates and git2-rs beside them
+        shell: bash
+        run: bash gwz-py/.github/checkout-neighbours.sh
 
       - name: Set up Python
         uses: actions/setup-python@v6

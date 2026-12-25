@@ -11,15 +11,18 @@ The PyPI distribution is `gwz`. The Python distribution version is `X.Y.Z`;
 the release script sets the Cargo package version to that value before building
 wheels.
 
-The only intentional dependency difference between branches is the `gwz-core`
-source:
+The only intentional dependency difference between branches is where the
+project's own crates come from:
 
 - **`main` (dev):** `gwz-core = { path = "../gwz-core" }` - builds against the
-  local sibling checkout, so `../gwz-core` must be checked out next to this repo.
+  local sibling checkout, so `../gwz-core` must be checked out next to this repo,
+  and `../gwz-crates` and `../git2-rs`, which it builds with. CI takes those two
+  at the commits `.github/*.commit` pin (`.github/checkout-neighbours.sh`).
   **Do not cut release tags here.**
 - **`release`:** `gwz-core = "=X.Y.Z"` - exactly the gwz-core release of the
   same version, from crates.io, as gwz-cli's `release` branch pins it, so wheel
-  builds are reproducible. **Release tags are cut off `release`.**
+  builds are reproducible. A crate of `gwz-crates` or `git2-rs` keeps its
+  `version` and loses its `path`. **Release tags are cut off `release`.**
 
 Releases through 1.0.21 pinned gwz-core by git tag (gwz-core
 `dev-docs/GwzCratesIoPlan.md` D7). From 1.0.22 the registry pin replaces it, and
@@ -33,6 +36,7 @@ from crates.io; none is a `git` or `path` dependency.
 | Crate | Pin on `release` |
 |---|---|
 | `gwz-core` | `gwz-core = "=X.Y.Z"`: gwz-py's own version, exactly. Not a git tag, and not main's sibling path |
+| `gwz-connect`, `gwz-connect-testkit`, `gwz-credentials`, `gwz-git-url`, `gwz-pool`, `gwz-process`, `gwz-ssh`; `gwz-git2`, `gwz-libgit2-sys` | main's version requirement for those that main names, without the path into `../gwz-crates` or `../git2-rs` |
 | `pyo3` | main's crates.io version requirement, unchanged |
 | gwz-core's own dependencies, among them its internal `gwz-*` crates and `git2` | the versions the published gwz-core X.Y.Z requires |
 
@@ -94,6 +98,9 @@ need `--bootstrap-release`.
    The script:
 
    - Verifies the matching gwz-core and gwz-cli tags exist.
+   - Stops, naming them, if crates.io lacks a crate that `main` takes from a
+     path, at the version of main's `Cargo.lock`. Publish it from its repository
+     first (`gwz-crates`, `git2-rs`: workflow `publish.yml`).
    - Creates a temporary worktree for the gwz-py `release` branch.
    - Merges `main` into `release`.
    - Sets the Cargo package version to `X.Y.Z`.
