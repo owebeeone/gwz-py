@@ -63,6 +63,17 @@ Workspace concepts and workflows are shared with the Rust CLI. Start with the
 [repository lifecycle guide](https://owebeeone.github.io/gwz-cli/RepoLifecycle/)
 for create, publish, detach, attach, and identity-verification behavior.
 
+Ctrl-C acts as in the Rust CLI (see `gwz commit` and `gwz forall` there), and
+the process then dies of SIGINT, or exits `130` on Windows. A `commit` or `tag`
+finishes its report first, unless there is a second Ctrl-C.
+
+In a Python program, `client.commit` and `client.tag` run `git` with its hooks
+and signer, which get the terminal. A Ctrl-C then reaches only them: Python
+raises no `KeyboardInterrupt`, and the call fails with a `GwzBridgeError` whose
+`code` is `Cancelled`. A loop that catches `GwzError` must look for that code if
+Ctrl-C is to stop it. `client.bridge.cancel()` ends a running call in the same
+way. Later calls of the client work as before.
+
 ### Unified commit log
 
 `gwz-py log` renders the same core commit-log records as the Rust CLI. Its

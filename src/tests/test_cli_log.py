@@ -759,7 +759,7 @@ def test_real_log_machine_error_closed_pipe_exits_zero_without_stderr_spray() ->
         from gwz import cli
         from gwz.errors import GwzBridgeError
 
-        async def fail(_args):
+        async def fail(*_args):
             raise GwzBridgeError("missing snapshot", code="SnapshotNotFound")
 
         cli.run = fail

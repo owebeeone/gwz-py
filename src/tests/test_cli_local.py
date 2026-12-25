@@ -10,6 +10,7 @@ import pytest
 from gwz.cli import build_parser
 from gwz.cli_local import _forall_invocation, _run_forall, render_clone_event
 from gwz.cli_shared import CliUsageError, CommandContext, meta_kwargs, validate_args
+from gwz.interrupt import Interrupt
 from gwz.protocol.generated import (
     ActionKind,
     AggregateStatus,
@@ -244,6 +245,7 @@ def test_forall_stops_on_failure_unless_partial(tmp_path: Path) -> None:
         continue_on_fail=False,
         no_banner=True,
         root=str(tmp_path),
+        interrupt=Interrupt(),
     )
     continued = _run_forall(
         members=members,
@@ -252,6 +254,7 @@ def test_forall_stops_on_failure_unless_partial(tmp_path: Path) -> None:
         continue_on_fail=True,
         no_banner=True,
         root=str(tmp_path),
+        interrupt=Interrupt(),
     )
 
     assert [result.path for result in stopped] == ["repos/app"]

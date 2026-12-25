@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import errno
 import os
 import sys
 from typing import Any
 
 from .client import Client
+from .interrupt import Interrupt
 from .protocol.generated import SyncBehavior, RemoteSshIdentity, TransportOptions, UrlScheme
 
 CommandHandler = Callable[["CommandContext"], Awaitable[Any]]
@@ -132,6 +133,7 @@ class CommandContext:
     args: argparse.Namespace
     client: Client
     meta: dict[str, Any]
+    interrupt: Interrupt = field(default_factory=Interrupt)
 
 
 @dataclass(frozen=True, slots=True)

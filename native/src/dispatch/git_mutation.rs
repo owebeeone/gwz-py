@@ -17,7 +17,7 @@ pub(crate) fn call(
             request_message,
             response_message,
             request_bytes,
-            caller.cwd,
+            caller,
         ),
         "stage" => call_stage(
             method,
@@ -63,7 +63,7 @@ fn call_commit(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "CommitRequest")?;
     codec::require_response(method, response_message, "CommitResponse")?;
@@ -72,10 +72,11 @@ fn call_commit(
         gwz_core::CommitRequest::from_cbor(cbor)
     })?;
     let request_id = request.meta.request_id.clone();
-    let start = caller_cwd;
-    let response = shims::backend(&request_id, |backend, operation_id| {
-        gwz_core::workspace_ops::handle_commit(backend, start, request, operation_id)
-    })?;
+    let start = caller.cwd;
+    let response =
+        shims::backend_with_programs(&request_id, caller.programs, |backend, operation_id| {
+            gwz_core::workspace_ops::handle_commit(backend, start, request, operation_id)
+        })?;
     codec::encode_message("encode CommitResponse", || response.to_cbor())
 }
 

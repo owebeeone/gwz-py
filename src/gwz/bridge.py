@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import signal
 from collections.abc import AsyncIterator, Iterable
 from typing import Any, NamedTuple, Protocol, TypeAlias
 
@@ -151,21 +153,37 @@ class NativeModule(Protocol):
         """Release a commit-log output spool."""
 
 
+def _terminal_is_ours() -> bool:
+    """False in the background of a script; see `Interrupt` in gwz-cli/src/interrupt.rs."""
+    return os.isatty(0) or signal.getsignal(signal.SIGINT) != signal.SIG_IGN
+
+
 class NativeCoreBridge:
     """Loader for the future PyO3 extension that embeds gwz-core."""
 
     def __init__(self, native: NativeModule | None = None) -> None:
-        if native is not None:
-            self._native = native
-            return
-        try:
-            from . import _gwz_core
-        except ImportError as exc:
-            raise GwzCoreLoadError(
-                "gwz._gwz_core is not installed yet; pass a custom bridge for tests "
-                "or build the native gwz-core extension"
-            ) from exc
-        self._native = _gwz_core
+        if native is None:
+            try:
+                from . import _gwz_core
+            except ImportError as exc:
+                raise GwzCoreLoadError(
+                    "gwz._gwz_core is not installed yet; pass a custom bridge for tests "
+                    "or build the native gwz-core extension"
+                ) from exc
+            native = _gwz_core
+        self._native = native
+        # A test's stand-in may not have it.
+        self._make_cancel = getattr(native, "Cancel", None)
+        self._cancel = self._make_cancel() if self._make_cancel is not None else None
+
+    def cancel(self) -> bool:
+        """End the `git` programs that running calls of this bridge have started.
+
+        These calls start no other one and fail with the code `Cancelled`; later
+        calls are not affected. Returns whether such a program was running; until
+        the next call, asking again repeats that answer.
+        """
+        return self._cancel is not None and self._cancel.cancel()
 
     async def call(
         self,
@@ -175,6 +193,10 @@ class NativeCoreBridge:
         request: Any,
     ) -> Any:
         request_bytes = encode_message(request_message, request)
+        if self._cancel is not None and self._cancel.is_cancelled():
+            # By `cancel`, or by a Ctrl-C while a program had the terminal.
+            self._cancel = self._make_cancel()
+        programs = () if self._cancel is None else (self._cancel, _terminal_is_ours())
         try:
             response_bytes = await asyncio.to_thread(
                 self._native.call,
@@ -182,6 +204,7 @@ class NativeCoreBridge:
                 request_message,
                 response_message,
                 request_bytes,
+                *programs,
             )
         except GwzBridgeError:
             raise

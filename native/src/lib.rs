@@ -10,6 +10,9 @@ mod log_outputs;
 mod operations;
 mod shims;
 
+/// The module's name for its [`Terminal`].
+const TERMINAL: &str = "_terminal";
+
 #[pyfunction]
 fn health() -> &'static str {
     "ok"
@@ -25,20 +28,59 @@ fn provenance() -> &'static str {
     gwz_core::BUILD_PROVENANCE
 }
 
+/// Ends the programs that the calls it is given to run: `git commit` and `git
+/// tag`, with their hooks and signers. It works once: a call that is given it
+/// afterwards starts none.
+#[pyclass(frozen)]
+struct Cancel(gwz_core::git::Cancel);
+
+#[pymethods]
+impl Cancel {
+    #[new]
+    fn new() -> Self {
+        Self(gwz_core::git::Cancel::new())
+    }
+
+    /// Returns whether a program was running, whose call then fails with the
+    /// code `Cancelled`.
+    fn cancel(&self, py: Python<'_>) -> bool {
+        py.detach(|| self.0.cancel())
+    }
+
+    /// Whether it has been used, by a Ctrl-C that reached the program as well.
+    fn is_cancelled(&self) -> bool {
+        self.0.is_cancelled()
+    }
+}
+
+/// The one terminal, which the module holds for all calls.
+#[pyclass(frozen)]
+struct Terminal(gwz_core::git::SharedTerminal);
+
+/// With `may_ask`, the call's programs may use the terminal.
 #[pyfunction]
+#[pyo3(pass_module, signature = (method, request_message, response_message, request_bytes, cancel=None, may_ask=true))]
+#[allow(clippy::too_many_arguments, reason = "the last two have defaults")]
 fn call(
-    py: Python<'_>,
+    module: &Bound<'_, PyModule>,
     method: &str,
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
+    cancel: Option<&Bound<'_, Cancel>>,
+    may_ask: bool,
 ) -> PyResult<Vec<u8>> {
+    let terminal = module.getattr(TERMINAL)?;
+    let programs = shims::Programs {
+        cancel: cancel.map_or_else(gwz_core::git::Cancel::new, |cancel| cancel.get().0.clone()),
+        terminal: may_ask.then_some(terminal.cast::<Terminal>()?.get().0.clone()),
+    };
     let method = method.to_owned();
     let request_message = request_message.to_owned();
     let response_message = response_message.to_owned();
     let request_bytes = request_bytes.to_vec();
 
-    py.detach(move || {
+    module.py().detach(move || {
         // Dispatch takes the caller's directory from the request itself.
         dispatch::call(
             &method,
@@ -46,6 +88,7 @@ fn call(
             &response_message,
             &request_bytes,
             None,
+            &programs,
         )
     })
 }
@@ -196,6 +239,11 @@ fn _gwz_core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(health, module)?)?;
     module.add_function(wrap_pyfunction!(version, module)?)?;
     module.add_function(wrap_pyfunction!(provenance, module)?)?;
+    module.add_class::<Cancel>()?;
+    module.add(
+        TERMINAL,
+        Bound::new(module.py(), Terminal(Default::default()))?,
+    )?;
     module.add_function(wrap_pyfunction!(call, module)?)?;
     module.add_function(wrap_pyfunction!(submit, module)?)?;
     module.add_function(wrap_pyfunction!(subscribe_events, module)?)?;

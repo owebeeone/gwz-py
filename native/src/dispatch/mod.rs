@@ -20,6 +20,7 @@ use crate::{codec, error, operations, shims};
 pub(crate) struct Caller<'a> {
     pub(crate) cwd: &'a Path,
     pub(crate) submitted: Option<&'a operations::OperationRecorder>,
+    pub(crate) programs: &'a shims::Programs,
 }
 
 /// The caller's directory for a request, taken only from its metadata, never
@@ -42,13 +43,14 @@ fn uses_no_directory(method: &str) -> bool {
 }
 
 /// Runs one method. `submitted` is the caller a submit already derived; a plain
-/// call has none, and its caller is the request's own.
+/// call has none, and its caller is the request's own, with `programs`.
 pub(crate) fn call(
     method: &str,
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
     submitted: Option<Caller<'_>>,
+    programs: &shims::Programs,
 ) -> PyResult<Vec<u8>> {
     if uses_no_directory(method) {
         return read::call_transport(method, request_message, response_message, request_bytes);
@@ -59,6 +61,7 @@ pub(crate) fn call(
         None => request_directory(request_bytes).map(|directory| Caller {
             cwd: own.get_or_init(|| directory),
             submitted: None,
+            programs,
         }),
     };
     match method {
@@ -478,9 +481,11 @@ fn spawn_call(
     let request_bytes = request_bytes.to_vec();
     thread::spawn(move || {
         // The handler reports to the record this submit began.
+        let programs = shims::Programs::default();
         let caller = Caller {
             cwd: &caller_cwd,
             submitted: Some(&recorder),
+            programs: &programs,
         };
         if let Err(err) = call(
             &method,
@@ -488,6 +493,7 @@ fn spawn_call(
             &response_message,
             &request_bytes,
             Some(caller),
+            &programs,
         ) {
             let _ = recorder.finish_error(request_id, schema_version, action, err.to_string());
         }

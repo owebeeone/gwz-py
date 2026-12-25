@@ -13,6 +13,27 @@ pub(crate) fn no_backend<T>(
     handler(operation_id(request_id)).map_err(error::model)
 }
 
+/// What a call needs whose `git` can be cancelled, and may ask something if there
+/// is a terminal.
+#[derive(Default)]
+pub(crate) struct Programs {
+    pub(crate) cancel: gwz_core::git::Cancel,
+    pub(crate) terminal: Option<gwz_core::git::SharedTerminal>,
+}
+
+/// As [`backend`], for `git commit` and `git tag`.
+pub(crate) fn backend_with_programs<T>(
+    request_id: &str,
+    programs: &Programs,
+    handler: impl FnOnce(&gwz_core::git::Git2Backend, String) -> gwz_core::model::ModelResult<T>,
+) -> PyResult<T> {
+    let backend = gwz_core::git::Git2Backend::for_operation(
+        programs.cancel.clone(),
+        programs.terminal.clone(),
+    );
+    handler(&backend, operation_id(request_id)).map_err(error::model)
+}
+
 pub(crate) fn backend<T>(
     request_id: &str,
     handler: impl FnOnce(&gwz_core::git::Git2Backend, String) -> gwz_core::model::ModelResult<T>,
