@@ -84,7 +84,7 @@ def test_result_wait_releases_the_gil_for_a_failing_worker(tmp_path: Path) -> No
     except subprocess.TimeoutExpired:
         pytest.fail("operation_result held the GIL while waiting; the failing worker deadlocked")
     assert child.returncode == 0, child.stderr
-    assert child.stdout.split() == ["failed", "internal_error"]
+    assert child.stdout.split() == ["failed", "git_command_failed"]
 
 
 def test_event_loop_keeps_running_while_a_result_is_awaited(

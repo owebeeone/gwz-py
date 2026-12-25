@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import signal
+import socket
 import sys
 import time
 from collections.abc import Callable, Iterator
@@ -13,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from gwz.errors import GwzOperationError
+from gwz.protocol.generated import FetchRequest
 from native_helpers import commit_file, create_workspace_with_member, git, native_client, native_module
 
 if sys.platform == "win32":
@@ -269,3 +272,182 @@ def test_a_client_goes_on_after_a_ctrl_c_ended_one_of_its_calls(
     assert "Cancelled" in session.screen
     assert git(repo, "rev-parse", "HEAD") != before
     assert git(repo, "tag") == "v1"
+
+
+@pytest.fixture
+def silent(workspace: Path) -> Iterator[socket.socket]:
+    """The remote of the second member, which never answers."""
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        server.settimeout(LONG)
+        url = f"http://127.0.0.1:{server.getsockname()[1]}/lib"
+        lib = workspace / "repos/lib"
+        git(lib, "remote", "add", "origin", url)
+        asyncio.run(native_client(workspace).repo_sync("repos/lib"))
+        yield server
+
+
+def asked(server: socket.socket) -> socket.socket:
+    """The connection on which gwz has asked for something."""
+    connection, _ = server.accept()
+    connection.settimeout(LONG)
+    assert connection.recv(1)
+    return connection
+
+
+@pytest.mark.parametrize("twice", [False, True])
+def test_ctrl_c_in_a_fetch_waits_for_libgit2_or_a_second_one(
+    workspace: Path, silent: socket.socket, start: Callable[..., Session], twice: bool
+) -> None:
+    session = start(workspace, *GWZ, "fetch", "--jobs", "1")
+    connection = asked(silent)
+    session.press_ctrl_c()
+    time.sleep(0.5)
+    assert not session._ended()
+    if twice:
+        session.press_ctrl_c()
+    else:
+        connection.close()
+    session.assert_died_of_ctrl_c()
+    connection.close()
+    assert ("Cancelled" in session.screen) != twice, session.screen
+    assert "Traceback" not in session.screen
+
+
+@pytest.mark.parametrize("how", ["the bridge", "asyncio"])
+def test_a_program_ends_a_fetch_and_goes_on(
+    workspace: Path, silent: socket.socket, how: str
+) -> None:
+    async def main() -> None:
+        async with native_client(workspace) as client:
+            fetch = asyncio.create_task(client.fetch())
+            other = asyncio.create_task(client.fetch(targets=["repos/lib"]))
+            connections = [await asyncio.to_thread(asked, silent) for _ in range(2)]
+            if how == "asyncio":
+                fetch.cancel()
+            else:
+                assert client.bridge.cancel()
+            await asyncio.sleep(0.3)
+            assert not fetch.done() and not other.done()
+            for connection in connections:
+                connection.close()
+            if how == "asyncio":
+                with pytest.raises(asyncio.CancelledError):
+                    await fetch
+            else:
+                assert "cancelled" in await report(fetch)
+            # Only a cancel of the bridge is for all.
+            assert ("cancelled" in await report(other)) == (how == "the bridge")
+            assert not client.bridge.cancel()
+            await client.ls()
+
+    async def report(call: asyncio.Task[object]) -> str:
+        with pytest.raises(GwzOperationError) as error:
+            await call
+        return str(error.value.member_errors)
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("how", ["the bridge", "asyncio"])
+def test_a_program_ends_a_submitted_fetch(
+    workspace: Path, silent: socket.socket, how: str
+) -> None:
+    async def main() -> None:
+        async with native_client(workspace) as client:
+
+            async def listen() -> None:
+                async for _ in client.fetch_stream():
+                    pass
+
+            fetch = asyncio.create_task(listen())
+            connection = await asyncio.to_thread(asked, silent)
+            if how == "asyncio":
+                fetch.cancel()
+            else:
+                assert client.bridge.cancel()
+            await asyncio.sleep(0.3)
+            assert not fetch.done()
+            connection.close()
+            if how == "asyncio":
+                with pytest.raises(asyncio.CancelledError):
+                    await fetch
+            else:
+                with pytest.raises(GwzOperationError) as error:
+                    await fetch
+                assert "cancelled" in str(error.value.member_errors)
+            assert not client.bridge.cancel()
+
+    asyncio.run(main())
+
+
+def refused_address() -> str:
+    """One where nothing listens."""
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        return f"http://127.0.0.1:{server.getsockname()[1]}/lib"
+
+
+@pytest.mark.parametrize("cancelled", [True, False])
+@pytest.mark.parametrize("method", ["pull", "clone"])
+def test_a_submitted_operation_that_ends_with_an_error_keeps_its_code(
+    workspace: Path, silent: socket.socket, method: str, cancelled: bool
+) -> None:
+    async def main() -> None:
+        async with native_client(workspace) as client:
+            url = f"http://127.0.0.1:{silent.getsockname()[1]}/lib"
+            if not cancelled:
+                url = refused_address()
+            # Of the root itself, which has no row.
+            git(workspace, "add", "-A")
+            git(workspace, "commit", "-m", "first")
+            git(workspace, "remote", "add", "origin", url)
+            git(workspace, "config", "branch.main.remote", "origin")
+            git(workspace, "config", "branch.main.merge", "refs/heads/main")
+
+            async def listen() -> None:
+                if method == "pull":
+                    events = client.pull_head_stream(targets=["@root"])
+                else:
+                    events = client.clone_workspace_stream(url, workspace.parent / "copy")
+                async for _ in events:
+                    pass
+
+            work = asyncio.create_task(listen())
+            if cancelled:
+                connection = await asyncio.to_thread(asked, silent)
+                assert client.bridge.cancel()
+                assert not client.bridge.cancel(), "it is told once"
+                connection.close()
+            with pytest.raises(GwzOperationError) as error:
+                await work
+            code = "cancelled" if cancelled else "remote_unreachable"
+            assert [item.code.name for item in error.value.member_errors] == [code]
+            assert "RuntimeError" not in str(error.value.member_errors)
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("command", [["clone"], ["repo", "clone"]])
+def test_ctrl_c_in_a_clone_says_that_it_was_cancelled(
+    workspace: Path, silent: socket.socket, start: Callable[..., Session], command: list[str]
+) -> None:
+    url = f"http://127.0.0.1:{silent.getsockname()[1]}/lib"
+    session = start(workspace, *GWZ, *command, url, "copy")
+    connection = asked(silent)
+    session.press_ctrl_c()
+    connection.close()
+    session.assert_died_of_ctrl_c()
+    assert "gwz: Cancelled: the operation was cancelled" in session.screen
+
+
+def test_an_operation_nobody_follows_is_not_counted_as_running_once_its_result_is_read(
+    workspace: Path,
+) -> None:
+    async def main() -> None:
+        async with native_client(workspace) as client:
+            accepted = await client.bridge.submit(
+                "fetch", "FetchRequest", "FetchResponse", FetchRequest(meta=client.meta())
+            )
+            await client.bridge.operation_result(accepted.response.meta.operation_id)
+            assert not client.bridge._running
+
+    asyncio.run(main())

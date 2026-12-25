@@ -65,14 +65,25 @@ for create, publish, detach, attach, and identity-verification behavior.
 
 Ctrl-C acts as in the Rust CLI (see `gwz commit` and `gwz forall` there), and
 the process then dies of SIGINT, or exits `130` on Windows. A `commit` or `tag`
-finishes its report first, unless there is a second Ctrl-C.
+finishes its report first, unless there is a second Ctrl-C. So does what works
+with remotes (`clone`, `fetch`, `init`, `materialize`, `pull`, `push`,
+`repo clone`, `tag`), which here waits until libgit2 returns, however long that
+takes. A second Ctrl-C ends it at once.
 
 In a Python program, `client.commit` and `client.tag` run `git` with its hooks
 and signer, which get the terminal. A Ctrl-C then reaches only them: Python
 raises no `KeyboardInterrupt`, and the call fails with a `GwzBridgeError` whose
 `code` is `Cancelled`. A loop that catches `GwzError` must look for that code if
-Ctrl-C is to stop it. `client.bridge.cancel()` ends a running call in the same
-way. Later calls of the client work as before.
+Ctrl-C is to stop it. `client.bridge.cancel()` ends the running calls in the same
+way, and those that work with remotes too: they start no other repository, and
+their response or error says what was done. Later calls of the client work as before.
+
+Cancelling the asyncio task of a call, or of the loop over a `*_stream`, does the
+same to that call alone, and `CancelledError` comes once the call has ended. The
+Python process goes on in each case. libgit2 cannot be stopped while it waits for a
+server, so such a call ends when libgit2 returns. If the server does not answer,
+that is after the limit set with `client.configure_transport_timeout`; over HTTP on
+Windows libgit2 has none.
 
 ### Unified commit log
 

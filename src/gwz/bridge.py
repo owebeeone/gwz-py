@@ -174,16 +174,24 @@ class NativeCoreBridge:
         self._native = native
         # A test's stand-in may not have it.
         self._make_cancel = getattr(native, "Cancel", None)
-        self._cancel = self._make_cancel() if self._make_cancel is not None else None
+        # The `Cancel` of each running call, by itself, and of each submitted
+        # operation that is not known to have ended nor cancelled, by its ID.
+        self._running: dict[Any, Any] = {}
 
     def cancel(self) -> bool:
-        """End the `git` programs that running calls of this bridge have started.
+        """End the calls and operations of this bridge that run `git` or work with remotes.
 
-        These calls start no other one and fail with the code `Cancelled`; later
-        calls are not affected. Returns whether such a program was running; until
-        the next call, asking again repeats that answer.
+        They start nothing more, and report what they have done, or fail, with the
+        code `Cancelled`; later calls are not affected. Returns whether there was
+        such a call. One that waits for a server returns when libgit2 does, which
+        can take as long as its time limit.
         """
-        return self._cancel is not None and self._cancel.cancel()
+        ended = [cancel.cancel() for cancel in list(self._running.values())]
+        # An operation can end without anyone who reads its events or its result.
+        self._running = {
+            key: cancel for key, cancel in self._running.items() if not isinstance(key, str)
+        }
+        return any(ended)
 
     async def call(
         self,
@@ -192,13 +200,15 @@ class NativeCoreBridge:
         response_message: str,
         request: Any,
     ) -> Any:
+        """Run one method. If this is cancelled, so is the method, as by `cancel`.
+
+        `CancelledError` then comes once the method has returned.
+        """
         request_bytes = encode_message(request_message, request)
-        if self._cancel is not None and self._cancel.is_cancelled():
-            # By `cancel`, or by a Ctrl-C while a program had the terminal.
-            self._cancel = self._make_cancel()
-        programs = () if self._cancel is None else (self._cancel, _terminal_is_ours())
-        try:
-            response_bytes = await asyncio.to_thread(
+        cancel = None if self._make_cancel is None else self._make_cancel()
+        programs = () if cancel is None else (cancel, _terminal_is_ours())
+        work = asyncio.ensure_future(
+            asyncio.to_thread(
                 self._native.call,
                 method,
                 request_message,
@@ -206,10 +216,23 @@ class NativeCoreBridge:
                 request_bytes,
                 *programs,
             )
+        )
+        if cancel is not None:
+            self._running[cancel] = cancel
+        try:
+            response_bytes = await asyncio.shield(work)
+        except asyncio.CancelledError:
+            if cancel is not None and cancel.cancel():
+                await asyncio.gather(work, return_exceptions=True)
+            else:
+                work.cancel()
+            raise
         except GwzBridgeError:
             raise
         except Exception as exc:
             raise _native_bridge_error(f"native bridge call failed for {method}", exc) from exc
+        finally:
+            self._running.pop(cancel, None)
         return decode_message(response_message, _bytes(response_bytes, response_message))
 
     async def submit(
@@ -220,6 +243,7 @@ class NativeCoreBridge:
         request: Any,
     ) -> Any:
         request_bytes = encode_message(request_message, request)
+        cancel = None if self._make_cancel is None else self._make_cancel()
         try:
             submit = getattr(self._native, "submit")
             response_bytes = await asyncio.to_thread(
@@ -228,16 +252,28 @@ class NativeCoreBridge:
                 request_message,
                 response_message,
                 request_bytes,
+                *(() if cancel is None else (cancel,)),
             )
         except AttributeError:
             return await self.call(method, request_message, response_message, request)
+        except asyncio.CancelledError:
+            if cancel is not None:
+                cancel.cancel()
+            raise
         except GwzBridgeError:
             raise
         except Exception as exc:
             raise _native_bridge_error(f"native bridge submit failed for {method}", exc) from exc
-        return decode_message(response_message, _bytes(response_bytes, response_message))
+        response = decode_message(response_message, _bytes(response_bytes, response_message))
+        if cancel is not None:
+            self._running[response.response.meta.operation_id] = cancel
+        return response
 
     def subscribe_events(self, operation_id: str) -> AsyncIterator[Any]:
+        """The events of an operation. If waiting for one is cancelled, so is the
+        operation, as by `cancel`. `CancelledError` then comes once it has ended.
+        """
+
         async def _events() -> AsyncIterator[Any]:
             message_name = event_message_name()
             if not hasattr(self._native, "wait_events"):
@@ -247,7 +283,14 @@ class NativeCoreBridge:
 
             next_sequence = 0
             while True:
-                event_bytes, complete = await self._wait_event_bytes(operation_id, next_sequence)
+                try:
+                    event_bytes, complete = await self._wait_event_bytes(operation_id, next_sequence)
+                except asyncio.CancelledError:
+                    cancel = self._running.pop(operation_id, None)
+                    ended = cancel is None or not cancel.cancel()
+                    while not ended:
+                        _, ended = await self._wait_event_bytes(operation_id, 2**63 - 1)
+                    raise
                 for item in event_bytes:
                     event = decode_message(message_name, _bytes(item, message_name))
                     if event.sequence < next_sequence:
@@ -255,6 +298,7 @@ class NativeCoreBridge:
                     next_sequence = event.sequence + 1
                     yield event
                 if complete:
+                    self._running.pop(operation_id, None)
                     return
 
         return _events()
@@ -299,6 +343,7 @@ class NativeCoreBridge:
             raise GwzBridgeError(
                 f"native operation result lookup failed for {operation_id}: {exc}"
             ) from exc
+        self._running.pop(operation_id, None)
         return decode_message(result_message_name(), _bytes(result_bytes, result_message_name()))
 
     async def merge_operation_response(self, operation_id: str) -> Any:

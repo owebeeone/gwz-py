@@ -223,17 +223,8 @@ impl OperationRecord {
         request_id: String,
         _schema_version: String,
         action: gwz_core::ActionKind,
-        message: String,
+        error: gwz_core::GwzError,
     ) -> PyResult<()> {
-        let error = gwz_core::GwzError {
-            code: gwz_core::GwzErrorCode::InternalError,
-            message,
-            member_id: None,
-            member_path: None,
-            detail: None,
-            target_kind: None,
-            record_context: None,
-        };
         self.complete(
             gwz_core::OperationResult {
                 transport: None,
@@ -421,14 +412,14 @@ impl OperationRecorder {
         request_id: String,
         schema_version: String,
         action: gwz_core::ActionKind,
-        message: String,
+        error: gwz_core::GwzError,
     ) -> PyResult<()> {
         self.record.finish_error(
             self.operation_id.clone(),
             request_id,
             schema_version,
             action,
-            message,
+            error,
         )
     }
 
@@ -528,7 +519,10 @@ mod tests {
                 "req".into(),
                 "gwz.protocol/v0".into(),
                 gwz_core::ActionKind::Fetch,
-                message.into(),
+                gwz_core::GwzError {
+                    message: message.into(),
+                    ..Default::default()
+                },
             )
             .unwrap();
     }

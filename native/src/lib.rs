@@ -28,9 +28,12 @@ fn provenance() -> &'static str {
     gwz_core::BUILD_PROVENANCE
 }
 
-/// Ends the programs that the calls it is given to run: `git commit` and `git
-/// tag`, with their hooks and signers. It works once: a call that is given it
-/// afterwards starts none.
+/// Ends the calls and submitted operations it is given to: their programs, which
+/// are `git commit` and `git tag` with their hooks and signers, and their work with
+/// remotes. It works once: a call that is given it afterwards starts neither.
+///
+/// libgit2 cannot be stopped while it waits for a server, and the call returns when
+/// libgit2 does. That can be as late as the call's time limit, if it has one.
 #[pyclass(frozen)]
 struct Cancel(gwz_core::git::Cancel);
 
@@ -41,8 +44,8 @@ impl Cancel {
         Self(gwz_core::git::Cancel::new())
     }
 
-    /// Returns whether a program was running, whose call then fails with the
-    /// code `Cancelled`.
+    /// Returns whether a call was at such work. It then reports what it has done,
+    /// or fails, with the code `Cancelled`.
     fn cancel(&self, py: Python<'_>) -> bool {
         py.detach(|| self.0.cancel())
     }
@@ -50,6 +53,12 @@ impl Cancel {
     /// Whether it has been used, by a Ctrl-C that reached the program as well.
     fn is_cancelled(&self) -> bool {
         self.0.is_cancelled()
+    }
+}
+
+impl Cancel {
+    fn of(given: Option<&Bound<'_, Self>>) -> gwz_core::git::Cancel {
+        given.map_or_else(gwz_core::git::Cancel::new, |cancel| cancel.get().0.clone())
     }
 }
 
@@ -72,7 +81,7 @@ fn call(
 ) -> PyResult<Vec<u8>> {
     let terminal = module.getattr(TERMINAL)?;
     let programs = shims::Programs {
-        cancel: cancel.map_or_else(gwz_core::git::Cancel::new, |cancel| cancel.get().0.clone()),
+        cancel: Cancel::of(cancel),
         terminal: may_ask.then_some(terminal.cast::<Terminal>()?.get().0.clone()),
     };
     let method = method.to_owned();
@@ -94,20 +103,29 @@ fn call(
 }
 
 #[pyfunction]
+#[pyo3(signature = (method, request_message, response_message, request_bytes, cancel=None))]
 fn submit(
     py: Python<'_>,
     method: &str,
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
+    cancel: Option<&Bound<'_, Cancel>>,
 ) -> PyResult<Vec<u8>> {
     let method = method.to_owned();
     let request_message = request_message.to_owned();
     let response_message = response_message.to_owned();
     let request_bytes = request_bytes.to_vec();
+    let cancel = Cancel::of(cancel);
 
     py.detach(move || {
-        dispatch::submit(&method, &request_message, &response_message, &request_bytes)
+        dispatch::submit(
+            &method,
+            &request_message,
+            &response_message,
+            &request_bytes,
+            cancel,
+        )
     })
 }
 

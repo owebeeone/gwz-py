@@ -124,7 +124,7 @@ async def handle_clone(context: CommandContext) -> Any:
     if operation_id is None:
         raise GwzBridgeError("clone stream completed without an operation event")
     result = await context.client.operation_result(operation_id)
-    return _clone_response_from_result(result)
+    return clone_response_from_result(result)
 
 
 def _repo_name_from_url(url: str) -> str:
@@ -161,7 +161,7 @@ def render_clone_event(event: OperationEvent) -> None:
         print(": ".join((parts[0], " ".join(parts[1:]))), file=sys.stderr)
 
 
-def _clone_response_from_result(result: OperationResult) -> CloneWorkspaceResponse:
+def clone_response_from_result(result: OperationResult) -> CloneWorkspaceResponse:
     return CloneWorkspaceResponse(
         response=response_envelope_from_result(result)
     )
