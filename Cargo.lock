@@ -855,7 +855,7 @@ dependencies = [
 
 [[package]]
 name = "gwz-connect"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gwz-git-url",
 ]
@@ -909,7 +909,7 @@ dependencies = [
 
 [[package]]
 name = "gwz-credentials"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aws-lc-rs",
  "base64ct",
@@ -945,7 +945,7 @@ dependencies = [
 
 [[package]]
 name = "gwz-git-url"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "gwz-git2"
@@ -998,14 +998,14 @@ dependencies = [
 
 [[package]]
 name = "gwz-pool"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gwz-connect",
 ]
 
 [[package]]
 name = "gwz-process"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cfg-if",
  "gwz-connect",
@@ -1056,7 +1056,7 @@ dependencies = [
 
 [[package]]
 name = "gwz-ssh"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aws-lc-rs",
  "base64ct",
