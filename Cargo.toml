@@ -2,7 +2,7 @@
 name = "gwz-py"
 version = "0.0.0"
 edition = "2024"
-license = "GPL-2.0-only"
+license = "GPL-2.0-or-later"
 rust-version = "1.95"
 repository = "https://github.com/owebeeone/gwz-py"
 
