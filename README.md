@@ -188,4 +188,4 @@ If `gwz._gwz_core` is missing in a development checkout, run
 `gwz-py` is licensed under the GNU General Public License, version 2 or (at your option)
 any later version (`GPL-2.0-or-later`). Some libraries that it uses over SSH are under the
 Apache License 2.0 alone, which goes with version 3 and not with version 2, so its wheels as a whole
-come under version 3.
+come under version 3. The texts are in `LICENSE` (version 2) and `LICENSE-GPL-3.0`.
