@@ -4,8 +4,9 @@ import json
 import re
 from typing import Any
 
+from ..protocol.generated import OperationResult
 from .common import enum_label
-from .machine import merge_error_json, record_context_json, json_default, transport_human_lines
+from .machine import merge_error_json, record_context_json, drop_connections, json_default, transport_human_lines
 
 
 def render_error(
@@ -13,6 +14,8 @@ def render_error(
 ) -> str:
     meta = getattr(error, "response_meta", None)
     if json_mode:
+        if not show_transport:
+            drop_connections(meta)
         operation_errors = getattr(error, "member_errors", None) or []
         if operation_errors:
             errors = [merge_error_json(item) for item in operation_errors]
@@ -29,7 +32,13 @@ def render_error(
             sort_keys=True,
             default=json_default,
         )
-    lines = [f"gwz: {error}"]
+    text = str(error)
+    result = getattr(error, "response", None)
+    if isinstance(result, OperationResult) and result.errors and not result.members:
+        # No row says why.
+        reason = result.errors[0]
+        text = f"{enum_label(reason.code)}: {reason.message}"
+    lines = [f"gwz: {text}"]
     if show_transport:
         lines.extend(transport_human_lines(getattr(meta, "transport", None) or []))
     return "\n".join(lines)

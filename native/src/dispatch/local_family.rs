@@ -43,7 +43,7 @@ pub(crate) fn submit(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    origin: super::Origin,
 ) -> PyResult<Vec<u8>> {
     match method {
         "clone_local_workspace" => {
@@ -59,7 +59,7 @@ pub(crate) fn submit(
                 request_message,
                 response_message,
                 request_bytes,
-                caller_cwd,
+                origin,
                 &request.meta,
                 gwz_core::ActionKind::CloneLocalWorkspace,
                 |response| gwz_core::CloneLocalWorkspaceResponse { response }.to_cbor(),
@@ -88,19 +88,15 @@ fn call_clone_local_workspace(
     let (response, recorder): (
         gwz_core::CloneLocalWorkspaceResponse,
         operations::OperationRecorder,
-    ) = shims::backend_with_events(
-        &request_id,
-        caller.submitted,
-        |backend, operation_id, events| {
-            gwz_core::workspace_ops::handle_clone_local_workspace(
-                backend,
-                start,
-                request,
-                operation_id,
-                events,
-            )
-        },
-    )?;
+    ) = shims::backend_with_events(&request_id, caller, |backend, operation_id, events| {
+        gwz_core::workspace_ops::handle_clone_local_workspace(
+            backend,
+            start,
+            request,
+            operation_id,
+            events,
+        )
+    })?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode CloneLocalWorkspaceResponse", || response.to_cbor())
 }
@@ -120,19 +116,15 @@ fn call_local_family(
     let request_id = request.meta.request_id.clone();
     let start = caller.cwd;
     let (response, recorder): (gwz_core::LocalFamilyResponse, operations::OperationRecorder) =
-        shims::backend_with_events(
-            &request_id,
-            caller.submitted,
-            |backend, operation_id, events| {
-                gwz_core::workspace_ops::handle_local_family(
-                    backend,
-                    start,
-                    request,
-                    operation_id,
-                    events,
-                )
-            },
-        )?;
+        shims::backend_with_events(&request_id, caller, |backend, operation_id, events| {
+            gwz_core::workspace_ops::handle_local_family(
+                backend,
+                start,
+                request,
+                operation_id,
+                events,
+            )
+        })?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode LocalFamilyResponse", || response.to_cbor())
 }

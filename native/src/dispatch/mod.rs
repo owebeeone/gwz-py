@@ -20,6 +20,13 @@ use crate::{codec, error, operations, shims};
 pub(crate) struct Caller<'a> {
     pub(crate) cwd: &'a Path,
     pub(crate) submitted: Option<&'a operations::OperationRecorder>,
+    pub(crate) programs: &'a shims::Programs,
+}
+
+/// Where a submitted request was made from, and what ends it.
+struct Origin {
+    cwd: PathBuf,
+    cancel: gwz_core::git::Cancel,
 }
 
 /// The caller's directory for a request, taken only from its metadata, never
@@ -42,13 +49,14 @@ fn uses_no_directory(method: &str) -> bool {
 }
 
 /// Runs one method. `submitted` is the caller a submit already derived; a plain
-/// call has none, and its caller is the request's own.
+/// call has none, and its caller is the request's own, with `programs`.
 pub(crate) fn call(
     method: &str,
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
     submitted: Option<Caller<'_>>,
+    programs: &shims::Programs,
 ) -> PyResult<Vec<u8>> {
     if uses_no_directory(method) {
         return read::call_transport(method, request_message, response_message, request_bytes);
@@ -59,6 +67,7 @@ pub(crate) fn call(
         None => request_directory(request_bytes).map(|directory| Caller {
             cwd: own.get_or_init(|| directory),
             submitted: None,
+            programs,
         }),
     };
     match method {
@@ -140,63 +149,65 @@ pub(crate) fn submit(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
+    cancel: gwz_core::git::Cancel,
 ) -> PyResult<Vec<u8>> {
+    let origin = || request_directory(request_bytes).map(|cwd| Origin { cwd, cancel });
     match method {
         "init_from_sources" => submit_init_from_sources(
             method,
             request_message,
             response_message,
             request_bytes,
-            &request_directory(request_bytes)?,
+            origin()?,
         ),
         "materialize" => submit_materialize(
             method,
             request_message,
             response_message,
             request_bytes,
-            &request_directory(request_bytes)?,
+            origin()?,
         ),
         "clone_workspace" => submit_clone_workspace(
             method,
             request_message,
             response_message,
             request_bytes,
-            &request_directory(request_bytes)?,
+            origin()?,
         ),
         "clone_repo_member" => submit_clone_repo_member(
             method,
             request_message,
             response_message,
             request_bytes,
-            &request_directory(request_bytes)?,
+            origin()?,
         ),
         "pull_head" => submit_pull_head(
             method,
             request_message,
             response_message,
             request_bytes,
-            &request_directory(request_bytes)?,
+            origin()?,
         ),
         "pull_snapshot" => submit_pull_snapshot(
             method,
             request_message,
             response_message,
             request_bytes,
-            &request_directory(request_bytes)?,
+            origin()?,
         ),
         "push" => submit_push(
             method,
             request_message,
             response_message,
             request_bytes,
-            &request_directory(request_bytes)?,
+            origin()?,
         ),
         "fetch" => submit_fetch(
             method,
             request_message,
             response_message,
             request_bytes,
-            &request_directory(request_bytes)?,
+            origin()?,
         ),
         "merge" => merge::submit(
             method,
@@ -210,7 +221,7 @@ pub(crate) fn submit(
             request_message,
             response_message,
             request_bytes,
-            &request_directory(request_bytes)?,
+            origin()?,
         ),
         other => Err(error::unsupported_method(other)),
     }
@@ -221,7 +232,7 @@ fn submit_init_from_sources(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    origin: Origin,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "InitFromSourcesRequest")?;
     codec::require_response(method, response_message, "InitFromSourcesResponse")?;
@@ -233,7 +244,7 @@ fn submit_init_from_sources(
         request_message,
         response_message,
         request_bytes,
-        caller_cwd,
+        origin,
         &request.meta,
         gwz_core::ActionKind::InitFromSources,
         |response| gwz_core::InitFromSourcesResponse { response }.to_cbor(),
@@ -245,7 +256,7 @@ fn submit_materialize(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    origin: Origin,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "MaterializeRequest")?;
     codec::require_response(method, response_message, "MaterializeResponse")?;
@@ -257,7 +268,7 @@ fn submit_materialize(
         request_message,
         response_message,
         request_bytes,
-        caller_cwd,
+        origin,
         &request.meta,
         gwz_core::ActionKind::Materialize,
         |response| gwz_core::MaterializeResponse { response }.to_cbor(),
@@ -269,7 +280,7 @@ fn submit_clone_workspace(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    origin: Origin,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "CloneWorkspaceRequest")?;
     codec::require_response(method, response_message, "CloneWorkspaceResponse")?;
@@ -281,7 +292,7 @@ fn submit_clone_workspace(
         request_message,
         response_message,
         request_bytes,
-        caller_cwd,
+        origin,
         &request.meta,
         gwz_core::ActionKind::CloneWorkspace,
         |response| gwz_core::CloneWorkspaceResponse { response }.to_cbor(),
@@ -293,7 +304,7 @@ fn submit_clone_repo_member(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    origin: Origin,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "CloneRepoMemberRequest")?;
     codec::require_response(method, response_message, "CloneRepoMemberResponse")?;
@@ -305,7 +316,7 @@ fn submit_clone_repo_member(
         request_message,
         response_message,
         request_bytes,
-        caller_cwd,
+        origin,
         &request.meta,
         gwz_core::ActionKind::CloneRepoMember,
         |response| gwz_core::CloneRepoMemberResponse { response }.to_cbor(),
@@ -317,7 +328,7 @@ fn submit_pull_head(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    origin: Origin,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "PullHeadRequest")?;
     codec::require_response(method, response_message, "PullHeadResponse")?;
@@ -329,7 +340,7 @@ fn submit_pull_head(
         request_message,
         response_message,
         request_bytes,
-        caller_cwd,
+        origin,
         &request.meta,
         gwz_core::ActionKind::PullHead,
         |response| gwz_core::PullHeadResponse { response }.to_cbor(),
@@ -341,7 +352,7 @@ fn submit_pull_snapshot(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    origin: Origin,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "PullSnapshotRequest")?;
     codec::require_response(method, response_message, "PullSnapshotResponse")?;
@@ -353,7 +364,7 @@ fn submit_pull_snapshot(
         request_message,
         response_message,
         request_bytes,
-        caller_cwd,
+        origin,
         &request.meta,
         gwz_core::ActionKind::PullSnapshot,
         |response| gwz_core::PullSnapshotResponse { response }.to_cbor(),
@@ -365,7 +376,7 @@ fn submit_push(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    origin: Origin,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "PushRequest")?;
     codec::require_response(method, response_message, "PushResponse")?;
@@ -377,7 +388,7 @@ fn submit_push(
         request_message,
         response_message,
         request_bytes,
-        caller_cwd,
+        origin,
         &request.meta,
         gwz_core::ActionKind::Push,
         |response| gwz_core::PushResponse { response }.to_cbor(),
@@ -392,7 +403,7 @@ fn submit_fetch(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    origin: Origin,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "FetchRequest")?;
     codec::require_response(method, response_message, "FetchResponse")?;
@@ -404,7 +415,7 @@ fn submit_fetch(
         request_message,
         response_message,
         request_bytes,
-        caller_cwd,
+        origin,
         &request.meta,
         gwz_core::ActionKind::Fetch,
         |response| {
@@ -423,7 +434,7 @@ fn submit_accepted(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    origin: Origin,
     meta: &gwz_core::RequestMeta,
     action: gwz_core::ActionKind,
     encode_response: impl FnOnce(gwz_core::ResponseEnvelope) -> gwz_core::Cbor,
@@ -455,7 +466,7 @@ fn submit_accepted(
         meta.request_id.clone(),
         meta.schema_version.clone(),
         action,
-        caller_cwd.to_path_buf(),
+        origin,
     );
     codec::encode_message("encode accepted response", || encode_response(envelope))
 }
@@ -470,7 +481,7 @@ fn spawn_call(
     request_id: String,
     schema_version: String,
     action: gwz_core::ActionKind,
-    caller_cwd: PathBuf,
+    origin: Origin,
 ) {
     let method = method.to_owned();
     let request_message = request_message.to_owned();
@@ -478,9 +489,14 @@ fn spawn_call(
     let request_bytes = request_bytes.to_vec();
     thread::spawn(move || {
         // The handler reports to the record this submit began.
+        let programs = shims::Programs {
+            cancel: origin.cancel,
+            terminal: None,
+        };
         let caller = Caller {
-            cwd: &caller_cwd,
+            cwd: &origin.cwd,
             submitted: Some(&recorder),
+            programs: &programs,
         };
         if let Err(err) = call(
             &method,
@@ -488,8 +504,9 @@ fn spawn_call(
             &response_message,
             &request_bytes,
             Some(caller),
+            &programs,
         ) {
-            let _ = recorder.finish_error(request_id, schema_version, action, err.to_string());
+            let _ = recorder.finish_error(request_id, schema_version, action, error::record(&err));
         }
     });
 }

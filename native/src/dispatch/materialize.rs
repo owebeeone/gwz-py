@@ -53,7 +53,7 @@ pub(crate) fn call(
             request_message,
             response_message,
             request_bytes,
-            caller.cwd,
+            caller,
         ),
         "capture" => call_capture(
             method,
@@ -81,19 +81,17 @@ fn call_materialize(
     })?;
     let request_id = request.meta.request_id.clone();
     let start = caller.cwd;
-    let (response, recorder) = shims::backend_with_events(
-        &request_id,
-        caller.submitted,
-        |backend, operation_id, events| {
+    let (response, recorder) =
+        shims::backend_with_events(&request_id, caller, |backend, operation_id, events| {
             gwz_core::workspace_ops::handle_materialize(
                 backend,
+                &caller.programs.call(),
                 start,
                 request,
                 operation_id,
                 events,
             )
-        },
-    )?;
+        })?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode MaterializeResponse", || response.to_cbor())
 }
@@ -112,19 +110,17 @@ fn call_clone_workspace(
         gwz_core::CloneWorkspaceRequest::from_cbor(cbor)
     })?;
     let request_id = request.meta.request_id.clone();
-    let (response, recorder) = shims::backend_with_events(
-        &request_id,
-        caller.submitted,
-        |backend, operation_id, events| {
+    let (response, recorder) =
+        shims::backend_with_events(&request_id, caller, |backend, operation_id, events| {
             gwz_core::workspace_ops::handle_clone_workspace_request(
                 backend,
+                &caller.programs.call(),
                 caller.cwd,
                 request,
                 operation_id,
                 events,
             )
-        },
-    )?;
+        })?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode CloneWorkspaceResponse", || response.to_cbor())
 }
@@ -144,19 +140,17 @@ fn call_clone_repo_member(
     })?;
     let request_id = request.meta.request_id.clone();
     let start = caller.cwd;
-    let (response, recorder) = shims::backend_with_events(
-        &request_id,
-        caller.submitted,
-        |backend, operation_id, events| {
+    let (response, recorder) =
+        shims::backend_with_events(&request_id, caller, |backend, operation_id, events| {
             gwz_core::workspace_ops::handle_clone_repo_member(
                 backend,
+                &caller.programs.call(),
                 start,
                 request,
                 operation_id,
                 events,
             )
-        },
-    )?;
+        })?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode CloneRepoMemberResponse", || response.to_cbor())
 }
@@ -176,10 +170,8 @@ fn call_attach_repo_member(
     })?;
     let request_id = request.meta.request_id.clone();
     let start = caller.cwd;
-    let (response, recorder) = shims::backend_with_events(
-        &request_id,
-        caller.submitted,
-        |backend, operation_id, events| {
+    let (response, recorder) =
+        shims::backend_with_events(&request_id, caller, |backend, operation_id, events| {
             gwz_core::workspace_ops::handle_attach_repo_member(
                 backend,
                 start,
@@ -187,8 +179,7 @@ fn call_attach_repo_member(
                 operation_id,
                 events,
             )
-        },
-    )?;
+        })?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode AttachRepoMemberResponse", || response.to_cbor())
 }
@@ -219,7 +210,7 @@ fn call_tag(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "TagRequest")?;
     codec::require_response(method, response_message, "TagResponse")?;
@@ -228,17 +219,19 @@ fn call_tag(
         gwz_core::TagRequest::from_cbor(cbor)
     })?;
     let request_id = request.meta.request_id.clone();
-    let start = caller_cwd;
-    let response = shims::backend(&request_id, |backend, operation_id| {
-        let services = backend.operation_services();
-        gwz_core::workspace_ops::handle_tag_with_services(
-            &services,
-            backend,
-            start,
-            request,
-            operation_id,
-        )
-    })?;
+    let start = caller.cwd;
+    let response =
+        shims::backend_with_programs(&request_id, caller.programs, |backend, operation_id| {
+            let services = backend.operation_services();
+            gwz_core::workspace_ops::handle_tag_with_services(
+                &services,
+                backend,
+                &caller.programs.call(),
+                start,
+                request,
+                operation_id,
+            )
+        })?;
     codec::encode_message("encode TagResponse", || response.to_cbor())
 }
 

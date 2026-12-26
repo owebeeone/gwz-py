@@ -17,7 +17,7 @@ pub(crate) fn call(
             request_message,
             response_message,
             request_bytes,
-            caller.cwd,
+            caller,
         ),
         "stage" => call_stage(
             method,
@@ -63,7 +63,7 @@ fn call_commit(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "CommitRequest")?;
     codec::require_response(method, response_message, "CommitResponse")?;
@@ -72,10 +72,11 @@ fn call_commit(
         gwz_core::CommitRequest::from_cbor(cbor)
     })?;
     let request_id = request.meta.request_id.clone();
-    let start = caller_cwd;
-    let response = shims::backend(&request_id, |backend, operation_id| {
-        gwz_core::workspace_ops::handle_commit(backend, start, request, operation_id)
-    })?;
+    let start = caller.cwd;
+    let response =
+        shims::backend_with_programs(&request_id, caller.programs, |backend, operation_id| {
+            gwz_core::workspace_ops::handle_commit(backend, start, request, operation_id)
+        })?;
     codec::encode_message("encode CommitResponse", || response.to_cbor())
 }
 
@@ -115,19 +116,17 @@ fn call_pull_head(
     })?;
     let request_id = request.meta.request_id.clone();
     let start = caller.cwd;
-    let (response, recorder) = shims::backend_with_events(
-        &request_id,
-        caller.submitted,
-        |backend, operation_id, events| {
+    let (response, recorder) =
+        shims::backend_with_events(&request_id, caller, |backend, operation_id, events| {
             gwz_core::workspace_ops::handle_pull_head_with_events(
                 backend,
+                &caller.programs.call(),
                 start,
                 request,
                 operation_id,
                 events,
             )
-        },
-    )?;
+        })?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode PullHeadResponse", || response.to_cbor())
 }
@@ -147,19 +146,17 @@ fn call_pull_snapshot(
     })?;
     let request_id = request.meta.request_id.clone();
     let start = caller.cwd;
-    let (response, recorder) = shims::backend_with_events(
-        &request_id,
-        caller.submitted,
-        |backend, operation_id, events| {
+    let (response, recorder) =
+        shims::backend_with_events(&request_id, caller, |backend, operation_id, events| {
             gwz_core::workspace_ops::handle_pull_snapshot(
                 backend,
+                &caller.programs.call(),
                 start,
                 request,
                 operation_id,
                 events,
             )
-        },
-    )?;
+        })?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode PullSnapshotResponse", || response.to_cbor())
 }
@@ -179,19 +176,17 @@ fn call_push(
     })?;
     let request_id = request.meta.request_id.clone();
     let start = caller.cwd;
-    let (response, recorder) = shims::backend_with_events(
-        &request_id,
-        caller.submitted,
-        |backend, operation_id, events| {
+    let (response, recorder) =
+        shims::backend_with_events(&request_id, caller, |backend, operation_id, events| {
             gwz_core::workspace_ops::handle_push_with_events(
                 backend,
+                &caller.programs.call(),
                 start,
                 request,
                 operation_id,
                 events,
             )
-        },
-    )?;
+        })?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode PushResponse", || response.to_cbor())
 }
@@ -211,19 +206,17 @@ fn call_fetch(
     })?;
     let request_id = request.meta.request_id.clone();
     let start = caller.cwd;
-    let (response, recorder) = shims::backend_with_events(
-        &request_id,
-        caller.submitted,
-        |backend, operation_id, events| {
+    let (response, recorder) =
+        shims::backend_with_events(&request_id, caller, |backend, operation_id, events| {
             gwz_core::workspace_ops::handle_fetch_with_events(
                 backend,
+                &caller.programs.call(),
                 start,
                 request,
                 operation_id,
                 events,
             )
-        },
-    )?;
+        })?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode FetchResponse", || response.to_cbor())
 }

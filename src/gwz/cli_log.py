@@ -382,6 +382,14 @@ _EXECUTION_ERROR_CODES = frozenset(
         "GitCommandFailed",
         "ExternalToolMissing",
         "RemoteRejected",
+        "RemoteUnreachable",
+        "RemoteTimedOut",
+        "ConnectionLost",
+        "SignInRefused",
+        "ServerIdentityRefused",
+        "RemoteProtocolError",
+        "Cancelled",
+        "RemoteBusy",
     }
 )
 

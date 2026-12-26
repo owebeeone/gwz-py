@@ -15,6 +15,7 @@ from .cli_shared import (
 )
 from .client_helpers import caller_directory
 from .errors import GwzBridgeError
+from .interrupt import Interrupt
 from .protocol.generated import (
     ActionKind,
     AggregateStatus,
@@ -75,6 +76,7 @@ async def handle_forall(context: CommandContext) -> ExecResponse:
         continue_on_fail=bool(context.meta.get("partial")),
         no_banner=context.args.no_banner,
         root=_workspace_root(context),
+        interrupt=context.interrupt,
     )
     aggregate_status = (
         AggregateStatus.ok if all(_result_ok(result) for result in results) else AggregateStatus.failed
@@ -122,7 +124,7 @@ async def handle_clone(context: CommandContext) -> Any:
     if operation_id is None:
         raise GwzBridgeError("clone stream completed without an operation event")
     result = await context.client.operation_result(operation_id)
-    return _clone_response_from_result(result)
+    return clone_response_from_result(result)
 
 
 def _repo_name_from_url(url: str) -> str:
@@ -159,7 +161,7 @@ def render_clone_event(event: OperationEvent) -> None:
         print(": ".join((parts[0], " ".join(parts[1:]))), file=sys.stderr)
 
 
-def _clone_response_from_result(result: OperationResult) -> CloneWorkspaceResponse:
+def clone_response_from_result(result: OperationResult) -> CloneWorkspaceResponse:
     return CloneWorkspaceResponse(
         response=response_envelope_from_result(result)
     )
@@ -237,13 +239,22 @@ def _run_forall(
     continue_on_fail: bool,
     no_banner: bool,
     root: str,
+    interrupt: Interrupt,
 ) -> list[ExecResult]:
     results: list[ExecResult] = []
     for member in members:
         if not no_banner:
             print(f"=== {member.path} ===", file=sys.stderr)
-        result = _run_one(member=member, mode=mode, command=command, root=root)
+        # The command got the Ctrl-C as well, and what comes of it is the command's
+        # to say; so is whether a second one, which ends this process, ends it.
+        with interrupt.offered_to(lambda: True):
+            result = _run_one(member=member, mode=mode, command=command, root=root)
         results.append(result)
+        if interrupt.received:
+            raise GwzBridgeError(
+                f"forall was interrupted after {len(results)} of {len(members)} target(s)",
+                code="Cancelled",
+            )
         if not continue_on_fail and not _result_ok(result):
             break
     return results
@@ -266,29 +277,21 @@ def _run_one(
             "GWZ_TARGET_KIND": "root" if getattr(member.target_kind, "name", None) == "root" else "member",
         }
     )
-    cwd = member.abspath
+    shell = mode is ExecMode.shell
+    argv = command[0] if shell else [part.replace("{@}", member.path) for part in command]
+    if not argv and not shell:
+        return _spawn_failure(member, "empty command")
     try:
-        if mode is ExecMode.shell:
-            completed = subprocess.run(
-                command[0],
-                cwd=cwd,
-                env=env,
-                shell=True,
-                check=False,
-            )
-        else:
-            argv = [part.replace("{@}", member.path) for part in command]
-            if not argv:
-                return _spawn_failure(member, "empty command")
-            completed = subprocess.run(argv, cwd=cwd, env=env, check=False)
+        # Not `subprocess.run`, which kills the command when it is interrupted.
+        returncode = subprocess.Popen(argv, cwd=member.abspath, env=env, shell=shell).wait()
     except OSError as exc:
         return _spawn_failure(member, str(exc))
 
     return ExecResult(
         id=member.id,
         path=member.path,
-        exit_code=completed.returncode if completed.returncode >= 0 else None,
-        signal=-completed.returncode if completed.returncode < 0 else None,
+        exit_code=returncode if returncode >= 0 else None,
+        signal=-returncode if returncode < 0 else None,
         spawn_error=None,
     )
 

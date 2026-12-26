@@ -58,9 +58,9 @@ pub(crate) fn call(
                 })?;
             let request_id = request.meta.request_id.clone();
             let start = caller.cwd;
-            let response = shims::no_backend(&request_id, |operation_id| {
+            let response = shims::backend(&request_id, |backend, operation_id| {
                 gwz_core::workspace_ops::handle_remote_identity(
-                    &gwz_core::git::Git2Backend::new(),
+                    backend,
                     start,
                     request,
                     operation_id,
@@ -165,19 +165,17 @@ fn call_init_from_sources(
     })?;
     let request_id = request.meta.request_id.clone();
     let start = caller.cwd;
-    let (response, recorder) = shims::backend_with_events(
-        &request_id,
-        caller.submitted,
-        |backend, operation_id, events| {
+    let (response, recorder) =
+        shims::backend_with_events(&request_id, caller, |backend, operation_id, events| {
             gwz_core::workspace_ops::handle_init_from_sources(
                 backend,
+                &caller.programs.call(),
                 start,
                 request,
                 operation_id,
                 events,
             )
-        },
-    )?;
+        })?;
     recorder.finish(&response.response)?;
     codec::encode_message("encode InitFromSourcesResponse", || response.to_cbor())
 }

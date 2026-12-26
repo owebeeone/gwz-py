@@ -490,6 +490,14 @@ class GwzErrorCode(Enum):
     unknown_evidence = 70
     disposal_incomplete = 71
     url_scheme_unavailable = 72
+    remote_unreachable = 73
+    remote_timed_out = 74
+    connection_lost = 75
+    sign_in_refused = 76
+    server_identity_refused = 77
+    remote_protocol_error = 78
+    cancelled = 79
+    remote_busy = 80
 
 class MergeRecordRequiredWave(Enum):
     a1 = 0
@@ -709,6 +717,15 @@ class TransportCapabilitiesResponse:
     exact_agent_identity: bool
 
 @dataclass(slots=True)
+class TransportConnection:
+    reused: bool
+    attempts: int
+    waiting_ms: int
+    connecting_ms: int
+    signing_in_ms: int
+    transferring_ms: int
+
+@dataclass(slots=True)
 class TransportObservation:
     repository_path: str
     remote: str
@@ -718,6 +735,7 @@ class TransportObservation:
     credential_offered: bool
     authenticated: bool | None
     public_key_fingerprint: str | None
+    connection: TransportConnection | None
 
 @dataclass(slots=True)
 class MemberUrlResolution:

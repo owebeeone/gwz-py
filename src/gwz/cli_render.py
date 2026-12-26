@@ -23,6 +23,7 @@ from .cli_render_parts.log import (
     render_log_record_json,
 )
 from .cli_render_parts.machine import (
+    drop_connections,
     json_default,
     transport_human_lines,
     merge_response_json,
@@ -49,15 +50,17 @@ def render_response(
     response: Any, *, json_mode: bool = False, local_paths: bool = False,
     porcelain: bool = False, show_transport: bool = False,
 ) -> str:
+    envelope = getattr(response, "response", None)
+    meta = getattr(envelope, "meta", None)
+    if json_mode and not show_transport:
+        drop_connections(meta)
     rendered = _render_response(response, json_mode=json_mode, local_paths=local_paths, porcelain=porcelain)
     if json_mode or porcelain or not show_transport:
         return rendered
-    envelope = getattr(response, "response", None)
     for line in url_resolution_human_lines(getattr(envelope, "members", None) or []):
         rendered += "\n" + line
     for line in noop_reason_human_lines(response):
         rendered += "\n" + line
-    meta = getattr(envelope, "meta", None)
     for line in transport_human_lines(getattr(meta, "transport", None) or []):
         rendered += "\n" + line
     return rendered

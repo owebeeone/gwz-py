@@ -9,6 +9,8 @@ path. Checked here without a network or cargo:
 - its pin check, which the publish workflow runs too, accepts the registry release and refuses
   a git-tag pin, a version skew, and any package that does not come from crates.io;
 - a merge of main into release whose Cargo.toml conflicts ends on the registry pin;
+- the crates of gwz-crates and git2-rs end on their version alone, and a release is refused by
+  name when an index lacks one of them (a stand-in index on this machine);
 - the publish workflow's own step refuses a git-tag pin and accepts `=1.0.22`;
 - RELEASE.md names every native dependency pin.
 
@@ -17,11 +19,15 @@ These rows also run in a release worktree, whose Cargo.toml already carries the 
 
 from __future__ import annotations
 
+import functools
+import http.server
 import importlib.util
+import json
 import re
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -57,6 +63,7 @@ def release_manifest(pin: str, version: str) -> str:
     manifest = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
     manifest, count = re.subn(r"^gwz-core = .*$", lambda _: pin, manifest, flags=re.M)
     assert count == 1, "Cargo.toml no longer declares gwz-core on one line"
+    manifest = release.neighbours.registry_form(manifest)
     return re.sub(r'^version = "[^"]*"', f'version = "{version}"', manifest, count=1, flags=re.M)
 
 
@@ -125,6 +132,59 @@ def test_release_script_refuses_any_other_gwz_core_shape(
 
     assert 'gwz-core = "=X.Y.Z"' in capsys.readouterr().err
     assert manifest.read_text(encoding="utf-8") == release_manifest(pin, "1.0.21")
+
+
+def test_release_script_takes_a_neighbour_by_its_version_alone(tmp_path: Path) -> None:
+    beside = 'gwz-new = { path = "../gwz-crates/crates/gwz-new", version = "0.1.0" }'
+    main = release_manifest(MAIN_PIN, "0.0.0").replace(MAIN_PIN, f"{MAIN_PIN}\n{beside}")
+    manifest = tmp_path / "Cargo.toml"
+    manifest.write_text(main, encoding="utf-8")
+
+    release.reconcile_cargo_toml(tmp_path, "1.0.22")
+
+    assert 'gwz-core = "=1.0.22"\ngwz-new = { version = "0.1.0" }\n' in manifest.read_text()
+
+
+def test_release_script_names_what_crates_io_lacks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    offered = {"gwz-core": "1.0.21", "gwz-connect": "0.1.0", "gwz-ssh": "0.1.0"}
+    for name, version in offered.items():
+        file = tmp_path / name[:2] / name[2:4] / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps({"vers": version, "yanked": False}) + "\n", encoding="utf-8")
+    lock = [
+        lock_entry(name, version, source=None, checksum=None)
+        for name, version in (
+            ("gwz-connect", "0.1.0"),
+            ("gwz-core", "1.0.21"),
+            ("gwz-git2", "0.21.0"),
+            ("gwz-py", "0.0.0"),
+            ("gwz-ssh", "0.2.0"),
+        )
+    ]
+    shown = subprocess.CompletedProcess([], 0, "version = 4\n\n" + "\n".join(lock), "")
+    monkeypatch.setattr(release, "git", lambda *_args, **_kwargs: shown)
+
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *_args: object) -> None:
+            pass
+
+    handler = functools.partial(Quiet, directory=str(tmp_path))
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        with pytest.raises(SystemExit):
+            release.verify_neighbours_published(
+                "main", "1.0.22", f"http://127.0.0.1:{server.server_port}"
+            )
+        server.shutdown()
+
+    said = capsys.readouterr().err.splitlines()
+    assert [line.strip() for line in said if line.startswith("  ")] == [
+        "gwz-core 1.0.22",
+        "gwz-git2 0.21.0",
+        "gwz-ssh 0.2.0",
+    ]
 
 
 def test_pin_check_accepts_the_registry_release_and_names_every_native_dependency_pin(
@@ -275,7 +335,8 @@ def run_publish_metadata_step(root: Path, pin: str, lock: str) -> subprocess.Com
     assert "${{" not in source
     release_tree(root, pin, lock)
     (root / "scripts").mkdir()
-    shutil.copy(ROOT / "scripts" / "release.py", root / "scripts" / "release.py")
+    for script_name in ("release.py", "neighbours.py"):
+        shutil.copy(ROOT / "scripts" / script_name, root / "scripts" / script_name)
     shutil.copy(ROOT / "pyproject.toml", root / "pyproject.toml")
     (root / "step.py").write_text(source, encoding="utf-8")
     command = [sys.executable, "step.py"]

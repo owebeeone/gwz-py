@@ -6,18 +6,21 @@ way as gwz-cli: on ``main`` the native crate depends on a sibling
 ``../gwz-core`` checkout, while on ``release`` it depends on exactly the
 gwz-core release of its own version from crates.io, ``gwz-core = "=X.Y.Z"``,
 in place of the git + tag pin of 1.0.21 and earlier (gwz-core
-dev-docs/GwzCratesIoPlan.md D7).
+dev-docs/GwzCratesIoPlan.md D7), and takes the crates of ``../gwz-crates`` and
+``../git2-rs`` by their version alone.
 
 For a release tag ``vX.Y.Z`` this script:
 
   1. Verifies the matching gwz-core and gwz-cli tags exist: the protocol
      checks read gwz-core at its tag, and the CLI tag supplies the cross-driver
-     release fixtures and binary.
+     release fixtures and binary. Refuses, naming them, if any path package of
+     main's Cargo.lock is not on crates.io in that very version.
   2. Creates a temporary worktree on ``release`` and merges ``main`` into it.
      A conflict in Cargo.toml or Cargo.lock takes main's file: step 3 rewrites
      the only lines in which ``release`` differs, and cargo refreshes the lock.
-  3. Sets the gwz-py Cargo package version to ``X.Y.Z`` and pins
-     ``gwz-core = "=X.Y.Z"``, migrating the git + tag pin once.
+  3. Sets the gwz-py Cargo package version to ``X.Y.Z``, pins
+     ``gwz-core = "=X.Y.Z"``, migrating the git + tag pin once, and drops the
+     neighbours' paths.
   4. Resolves Cargo.lock from crates.io, where gwz-core X.Y.Z must already be
      published, checks that every native dependency comes from there, checks
      protocol drift against gwz-core at the same tag, runs cargo/Python and
@@ -42,6 +45,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import neighbours  # noqa: E402  (scripts/neighbours.py)
 
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_GWZ_CORE_URL = "https://github.com/owebeeone/gwz-core"
@@ -181,6 +187,22 @@ def verify_remote_tag(project: str, url: str, tag: str) -> None:
     log(f"verified {project} {tag} exists at {url}")
 
 
+def verify_neighbours_published(main: str, version: str, index: str) -> None:
+    """Every path package of main's lock must be on crates.io at its version, but gwz-py itself.
+    gwz-core is asked for at the release's own version, which main's lock may not have yet."""
+    lock = git(["show", f"{main}:Cargo.lock"], capture=True).stdout
+    missing = neighbours.unpublished(lock, {"gwz-py", "gwz-core"}, index)
+    if version not in neighbours.versions("gwz-core", index):
+        missing.insert(0, f"gwz-core {version}")
+    if missing:
+        fail(
+            "crates.io does not have these crates, which main takes from a path:\n  "
+            + "\n  ".join(missing)
+            + "\npublish them from their repositories first"
+        )
+    log("verified every path dependency of main is on crates.io at the same version")
+
+
 def release_branch_is_free(release: str) -> None:
     git(["worktree", "prune"], check=False)
     porcelain = git(["worktree", "list", "--porcelain"], capture=True).stdout
@@ -251,7 +273,8 @@ def entry_key(line: str) -> str:
 
 
 def reconcile_cargo_toml(worktree: Path, version: str) -> bool:
-    """Pin gwz-core to exactly `version` from crates.io, and set the package version to it.
+    """Pin gwz-core to exactly `version` from crates.io, and set the package version to it. The
+    crates of gwz-crates and git2-rs keep their version and lose their path.
 
     Accepts the gwz-core lines in CORE_PINS and refuses every other shape, a `branch` pin, extra
     keys such as `features` or a requirement that is not exact, since rewriting one would
@@ -259,7 +282,11 @@ def reconcile_cargo_toml(worktree: Path, version: str) -> bool:
     """
     path = worktree / "Cargo.toml"
     text = path.read_text(encoding="utf-8")
-    entries = manifest_entries(text)
+    try:
+        formed = neighbours.registry_form(text)
+    except ValueError as error:
+        fail(f"Cargo.toml: {error}")
+    entries = manifest_entries(formed)
     cores = [
         (index, table, line)
         for index, table, line in entries
@@ -283,7 +310,7 @@ def reconcile_cargo_toml(worktree: Path, version: str) -> bool:
     ]
     if len(versions) != 1:
         fail(f"expected one `version` line in Cargo.toml's [package] table, found {len(versions)}")
-    lines = text.split("\n")
+    lines = formed.split("\n")
     lines[cores[0][0]] = f'gwz-core = "={version}"'
     lines[versions[0]] = re.sub(r'"[^"]*"', f'"{version}"', lines[versions[0]], count=1)
     updated = "\n".join(lines)
@@ -453,6 +480,7 @@ def bootstrap_release(args: argparse.Namespace, tag: str, version: str) -> int:
 
     verify_remote_tag("gwz-core", args.gwz_core_url, tag)
     verify_remote_tag("gwz-cli", args.gwz_cli_url, tag)
+    verify_neighbours_published(args.main, version, args.index)
 
     temp_root = Path(tempfile.mkdtemp(prefix=f"gwz-py-{tag}-bootstrap-"))
     worktree = temp_root / "gwz-py"
@@ -523,6 +551,11 @@ def main() -> int:
         default=DEFAULT_GWZ_CLI_URL,
         help="gwz-cli git URL used for matching cross-driver release tests",
     )
+    parser.add_argument(
+        "--index",
+        default=neighbours.INDEX,
+        help="crates.io index to look for the native dependencies in",
+    )
     parser.add_argument("--no-test", action="store_true", help="skip python run_tests.py")
     parser.add_argument("--no-package-smoke", action="store_true", help="skip wheel smoke test")
     parser.add_argument("--push", action="store_true", help="push release branch and tag")
@@ -564,6 +597,7 @@ def main() -> int:
         if args.push:
             push_release(args.release, tag)
         return 0
+    verify_neighbours_published(args.main, version, args.index)
 
     temp_root = Path(tempfile.mkdtemp(prefix=f"gwz-py-{tag}-"))
     worktree = temp_root / "gwz-py"

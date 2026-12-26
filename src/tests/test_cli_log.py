@@ -609,6 +609,14 @@ def test_log_handler_preserves_every_absent_cli_field() -> None:
         ("GitCommandFailed", 1),
         ("ExternalToolMissing", 1),
         ("RemoteRejected", 1),
+        ("RemoteUnreachable", 1),
+        ("RemoteTimedOut", 1),
+        ("ConnectionLost", 1),
+        ("SignInRefused", 1),
+        ("ServerIdentityRefused", 1),
+        ("RemoteProtocolError", 1),
+        ("Cancelled", 1),
+        ("RemoteBusy", 1),
         ("SnapshotNotFound", 2),
         ("TagNotFound", 2),
         ("ManifestNotFound", 2),
@@ -751,7 +759,7 @@ def test_real_log_machine_error_closed_pipe_exits_zero_without_stderr_spray() ->
         from gwz import cli
         from gwz.errors import GwzBridgeError
 
-        async def fail(_args):
+        async def fail(*_args):
             raise GwzBridgeError("missing snapshot", code="SnapshotNotFound")
 
         cli.run = fail

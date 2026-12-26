@@ -32,7 +32,8 @@ from .cli_shared import (
 )
 from .client import Client
 from .errors import GwzError, GwzOperationError
-from .protocol.generated import MergeResponse, PullHeadResponse, PushResponse
+from .interrupt import Interrupt
+from .protocol.generated import MergeResponse, OperationResult, PullHeadResponse, PushResponse
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -70,17 +71,32 @@ def register_commands(registry: CommandRegistry) -> None:
     cli_local_family.register_commands(registry)
 
 
-async def run(args: argparse.Namespace) -> int:
+async def run(args: argparse.Namespace, interrupt: Interrupt | None = None) -> int:
     validate_args(args)
     handler = getattr(args, "command_handler")
     async with Client(root=args.root) as client:
         if args.ssh_timeout is not None:
             await client.configure_transport_timeout(args.ssh_timeout)
-        context = CommandContext(args=args, client=client, meta=meta_kwargs(args))
+        interrupt = interrupt or Interrupt()
+        context = CommandContext(
+            args=args, client=client, meta=meta_kwargs(args), interrupt=interrupt
+        )
+        cancel = getattr(getattr(client, "bridge", None), "cancel", lambda: False)
+        # These stop before their next `git`, and then say what they have done. So
+        # does what works with remotes, and `cancel` is true for it.
+        reports = getattr(args, "command", None) in ("commit", "tag")
         try:
-            response = await handler(context)
+            with interrupt.offered_to(lambda: cancel() or reports):
+                response = await handler(context)
         except GwzOperationError as exc:
             response = _renderable_operation_response(args, exc)
+            if interrupt.received and response is None:
+                # Its rows say what was done. Without any, the error says all.
+                response = exc.response
+                if isinstance(response, OperationResult):
+                    machine = args.json or getattr(args, "jsonl", False)
+                    rows = response.members or machine
+                    response = cli_local.clone_response_from_result(response) if rows else None
             if response is None:
                 raise
 
@@ -139,8 +155,13 @@ def _exit_code_for_cli_response(args: argparse.Namespace, response: object) -> i
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    interrupt = Interrupt()
     try:
-        return asyncio.run(run(args))
+        code = asyncio.run(run(args, interrupt))
+        return interrupt.end() if interrupt.received else code
+    except KeyboardInterrupt:
+        interrupt.received = True
+        return interrupt.end()
     except (CliUsageError, GwzError) as exc:
         machine = args.json or getattr(args, "jsonl", False)
         if getattr(args, "command", None) == "log":
@@ -149,6 +170,8 @@ def main(argv: list[str] | None = None) -> int:
             render_error(exc, json_mode=machine, show_transport=args.verbose),
             file=sys.stdout if machine else sys.stderr,
         )
+        if interrupt.received or getattr(exc, "code", None) == "Cancelled":
+            return interrupt.end()
         return exit_code_for_error(exc)
 
 
