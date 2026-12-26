@@ -183,8 +183,8 @@ class NativeCoreBridge:
 
         They start nothing more, and report what they have done, or fail, with the
         code `Cancelled`; later calls are not affected. Returns whether there was
-        such a call. One that waits for a server returns at once over SSH, and over
-        HTTP when libgit2 does, which can take as long as its time limit.
+        such a call. One that waits for a server returns at once, and one that is at work
+        with a repository in a folder when that is done.
         """
         ended = [cancel.cancel() for cancel in list(self._running.values())]
         # An operation can end without anyone who reads its events or its result.

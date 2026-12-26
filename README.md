@@ -67,8 +67,8 @@ Ctrl-C acts as in the Rust CLI (see `gwz commit` and `gwz forall` there), and
 the process then dies of SIGINT, or exits `130` on Windows. A `commit` or `tag`
 finishes its report first, unless there is a second Ctrl-C. So does what works
 with remotes (`clone`, `fetch`, `init`, `materialize`, `pull`, `push`,
-`repo clone`, `tag`). Over SSH that is at once; over HTTP it here waits until
-libgit2 returns, however long that takes. A second Ctrl-C ends it at once.
+`repo clone`, `tag`). That is at once, except while a repository in a folder of this
+machine is read or written: it is waited for. A second Ctrl-C ends it at once.
 
 In a Python program, `client.commit` and `client.tag` run `git` with its hooks
 and signer, which get the terminal. A Ctrl-C then reaches only them: Python
@@ -80,10 +80,12 @@ their response or error says what was done. Later calls of the client work as be
 
 Cancelling the asyncio task of a call, or of the loop over a `*_stream`, does the
 same to that call alone, and `CancelledError` comes once the call has ended. The
-Python process goes on in each case. A call over SSH ends at once. libgit2 cannot be
-stopped while it waits for an HTTP server, so such a call ends when libgit2 returns. If
-the server does not answer, that is after the limit set with `client.configure_transport_timeout`; over HTTP on
-Windows libgit2 has none.
+Python process goes on in each case. A call that waits for a server ends at once. One
+that reads or writes a repository in a folder of this machine ends when that is done.
+
+A server that does not answer is given up after the limit set with
+`client.configure_transport_timeout`, over SSH and HTTPS alike. For each `http://`
+server a client gives Python's `UserWarning`: what is sent there is not encrypted.
 
 ### Unified commit log
 
@@ -174,10 +176,9 @@ python scripts/package_smoke.py
 Status: alpha.
 
 CI validates macOS, Linux, and Windows. Source builds require Rust 1.95 or newer
-and a C compiler when a wheel is not available and, on macOS and Linux, the OpenSSL
-development files (Homebrew `openssl@3`, or `libssl-dev` and `pkg-config`). Windows
-needs nothing more. SSH is built in; which keys and servers it accepts is in the
-[SSH guide](https://owebeeone.github.io/gwz-cli/commands/auth/). An operation's SSH
+and a C compiler when a wheel is not available. HTTPS and SSH are
+built in; which SSH keys and servers are accepted is in the
+[SSH guide](https://owebeeone.github.io/gwz-cli/commands/auth/). An operation's
 connections are closed when it ends, however long the Python process goes on.
 
 If `gwz._gwz_core` is missing in a development checkout, run
