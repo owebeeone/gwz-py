@@ -84,8 +84,10 @@ Python process goes on in each case. A call that waits for a server ends at once
 that reads or writes a repository in a folder of this machine ends when that is done.
 
 A server that does not answer is given up after the limit set with
-`client.configure_transport_timeout`, over SSH and HTTPS alike. For each `http://`
-server a client gives Python's `UserWarning`: what is sent there is not encrypted.
+`client.configure_transport_timeout`, over SSH and HTTPS alike; 0 is no limit. Over
+HTTPS and HTTP, connecting always ends after 60 seconds and signing in after 5
+minutes. For each `http://` server a client gives Python's `UserWarning`: what is sent
+there is not encrypted.
 
 ### Unified commit log
 
