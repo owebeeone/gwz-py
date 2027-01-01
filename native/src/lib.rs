@@ -256,9 +256,8 @@ fn merge_operation_response(py: Python<'_>, operation_id: &str) -> PyResult<Vec<
 #[pyfunction]
 fn serve_core(py: Python<'_>, terminal: bool) {
     py.detach(|| {
-        let home = gwz_ssh::Settings::from_environment(None).map(|settings| settings.home);
         let terminal = terminal.then(Default::default);
-        let served = gwz_core::workspace_ops::be_the_core(version(), home, terminal);
+        let served = gwz_core::workspace_ops::be_the_core(version(), terminal);
         if let Err(Some(problem)) = &served {
             eprintln!("gwz core: {problem}");
         }
