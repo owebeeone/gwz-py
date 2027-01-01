@@ -112,7 +112,7 @@ def test_the_child_is_this_python(
     """One that cannot be started fails the call, and only where there is to be a child."""
     from gwz.errors import GwzError
 
-    monkeypatch.setattr(sys, "_base_executable", str(tmp_path / "nowhere"))
+    monkeypatch.setattr(sys, "_base_executable", str(tmp_path / "python-nowhere"))
     root = tmp_path / "workspace"
     root.mkdir()
     client = native_client(root)
@@ -121,6 +121,29 @@ def test_the_child_is_this_python(
         asyncio.run(client.clone_repo_member(f"http://me:wrong@{server}/app.git", "repos/app"))
     code = {"inside": "SignInRefused", "child": "InternalError"}[core_process]
     assert getattr(caught.value, "code", None) == code
+
+
+@pytest.mark.parametrize("frozen", [False, True])
+def test_a_program_with_python_built_in_is_never_started_as_the_core(
+    tmp_path: Path, server: str, core_process: str, monkeypatch: pytest.MonkeyPatch, frozen: bool
+) -> None:
+    from gwz.errors import GwzError
+
+    started = tmp_path / "started"
+    program = tmp_path / ("python" if frozen else "app")
+    program.write_text(f"#!/bin/sh\necho started >> '{started}'\n")
+    program.chmod(0o755)
+    monkeypatch.setattr(sys, "_base_executable", str(program))
+    if frozen:
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+    root = tmp_path / "workspace"
+    root.mkdir()
+    client = native_client(root)
+    asyncio.run(client.create_workspace(workspace_id="ws_http"))
+    with pytest.raises(GwzError) as caught:
+        asyncio.run(client.clone_repo_member(f"http://me:wrong@{server}/app.git", "repos/app"))
+    assert ("core.process to inside" in str(caught.value)) == (core_process == "child")
+    assert not started.exists()
 
 
 def test_a_refused_sign_in_is_told_as_one(tmp_path: Path, server: str) -> None:

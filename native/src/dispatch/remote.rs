@@ -121,6 +121,9 @@ fn run(
 }
 
 /// The interpreter that runs this, not the launcher of an environment, and this module's file.
+///
+/// Where Python is built into a program, both names can be that program. Started again it would
+/// do its own work, and perhaps come here and start itself once more.
 fn python(py: Python<'_>) -> PyResult<(PathBuf, PathBuf)> {
     let sys = py.import("sys")?;
     let program = ["_base_executable", "executable"]
@@ -128,6 +131,16 @@ fn python(py: Python<'_>) -> PyResult<(PathBuf, PathBuf)> {
         .filter_map(|name| sys.getattr(name).ok()?.extract::<PathBuf>().ok())
         .find(|program| program.is_absolute())
         .ok_or_else(|| error::runtime("sys.executable does not name it"))?;
+    let name = program.file_stem().unwrap_or_default();
+    let name = name.to_string_lossy().to_lowercase();
+    let known = ["python", "pypy", "graalpy"];
+    if sys.hasattr("frozen")? || !known.iter().any(|known| name.starts_with(known)) {
+        let text = format!(
+            "{} is no Python interpreter; set core.process to inside in ~/.gwz.conf/config",
+            program.display()
+        );
+        return Err(error::runtime(text));
+    }
     let module = py.import("gwz._gwz_core")?.getattr("__file__")?.extract()?;
     Ok((program, module))
 }
