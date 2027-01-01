@@ -14,7 +14,9 @@ use gwz_core::{diff::DiffLogRegistry, operation::CommitLogOutputRegistry};
 use gwz_git_url::Address;
 use gwz_http::Http;
 use gwz_ssh::Ssh;
+use pyo3::{PyResult, Python};
 
+use crate::error;
 use crate::operations::OperationStore;
 use crate::shims::{self, Remotes};
 
@@ -44,6 +46,12 @@ pub(crate) struct Owner {
 #[derive(Default)]
 struct Running {
     closed: bool,
+    /// Python ends: nothing may leave it any more.
+    ending: bool,
+    /// How many threads of Python are in the host and not back in Python yet. Those that
+    /// wait in `close` and `rests` are counted apart, as they wait for the others.
+    away: usize,
+    away_waiting: usize,
     begun: u64,
     /// What ends each call and each submitted operation, by the number it began with.
     cancels: HashMap<u64, Cancel>,
@@ -224,19 +232,80 @@ impl Owner {
     }
 
     /// Waits until nothing runs, for `most` if that is given. Returns whether it is so.
-    pub(crate) fn rests(&self, most: Option<Duration>) -> bool {
+    fn rests(&self, most: Option<Duration>) -> bool {
+        self.waits(most, |running| running.cancels.is_empty()).1
+    }
+
+    /// As `rests`, and until every thread is back in Python that is not in `close` or here.
+    pub(crate) fn rests_and_all_are_back(&self, most: Option<Duration>) -> bool {
+        let rests = |running: &Running| running.cancels.is_empty() && running.away == 0;
+        self.waits(most, rests).1
+    }
+
+    /// For the end of Python: `close`, and then no thread is away any more, nor goes.
+    /// Returns whether it is so.
+    ///
+    /// Python 3.10 and 3.11 end a thread that comes back later where it stands. On Linux
+    /// that unwinds it, through functions of Rust, and the process ends with SIGABRT.
+    pub(crate) fn end(&self, most: Duration) -> bool {
+        let began = Instant::now();
+        if !self.close(Some(most)) {
+            return false;
+        }
+        let left = most.saturating_sub(began.elapsed());
+        let (mut running, back) = self.waits(Some(left), |running| {
+            running.cancels.is_empty() && running.away == 0 && running.away_waiting == 0
+        });
+        running.ending |= back;
+        back
+    }
+
+    fn waits(
+        &self,
+        most: Option<Duration>,
+        good: impl Fn(&Running) -> bool,
+    ) -> (MutexGuard<'_, Running>, bool) {
         let began = Instant::now();
         let mut running = self.running();
-        while !running.cancels.is_empty() {
+        while !good(&running) {
             let left = most.map(|most| most.saturating_sub(began.elapsed()));
             if left == Some(Duration::ZERO) {
-                return false;
+                return (running, false);
             }
             let left = left.unwrap_or(Duration::MAX);
             let woken = self.ended.wait_timeout(running, left);
             running = woken.unwrap_or_else(PoisonError::into_inner).0;
         }
-        true
+        (running, true)
+    }
+
+    /// Does `work` while other threads may use Python. Every function of the host that lets
+    /// go of Python does it here, so that `end` can wait for its return.
+    pub(crate) fn away<T: Send>(
+        &self,
+        py: Python<'_>,
+        work: impl FnOnce() -> PyResult<T> + Send,
+    ) -> PyResult<T> {
+        let _away = self.leaves(|running| &mut running.away)?;
+        py.detach(work)
+    }
+
+    /// The same for what waits for the others.
+    pub(crate) fn away_waiting(&self, py: Python<'_>, wait: impl FnOnce() -> bool + Send) -> bool {
+        match self.leaves(|running| &mut running.away_waiting) {
+            Ok(_away) => py.detach(wait),
+            // There is nothing left to wait for.
+            Err(_) => true,
+        }
+    }
+
+    fn leaves(&self, count: fn(&mut Running) -> &mut usize) -> PyResult<Away<'_>> {
+        let mut running = self.running();
+        if running.ending {
+            return Err(error::runtime("Python ends"));
+        }
+        *count(&mut running) += 1;
+        Ok(Away { owner: self, count })
     }
 
     /// What reaches remotes, for one operation. It reads the environment anew.
@@ -313,6 +382,19 @@ impl Owner {
     }
 }
 
+/// A thread that has let go of Python, until it holds it again and this is dropped.
+struct Away<'owner> {
+    owner: &'owner Owner,
+    count: fn(&mut Running) -> &mut usize,
+}
+
+impl Drop for Away<'_> {
+    fn drop(&mut self) {
+        *(self.count)(&mut self.owner.running()) -= 1;
+        self.owner.ended.notify_all();
+    }
+}
+
 /// A call or an operation that runs, until this is dropped. What it used of its owner's
 /// connections has to be dropped before.
 pub(crate) struct Work {
@@ -346,6 +428,33 @@ mod tests {
         let closing = std::thread::spawn(move || waiting.close(None));
         drop(work);
         assert!(closing.join().unwrap());
+    }
+
+    /// At the end of Python, work that has ended is not enough: its thread has to be back.
+    #[test]
+    fn the_end_waits_for_the_threads_that_come_back_and_lets_none_go() {
+        let owner = Owner::new(None, true);
+        let soon = Duration::from_millis(10);
+        let counts: [fn(&mut Running) -> &mut usize; 2] = [
+            |running| &mut running.away,
+            |running| &mut running.away_waiting,
+        ];
+        for count in counts {
+            let away = owner.leaves(count).unwrap();
+            assert!(owner.close(Some(soon)), "nothing runs");
+            assert!(!owner.end(soon));
+            drop(away);
+        }
+        let waits = owner.leaves(|running| &mut running.away_waiting).unwrap();
+        assert!(owner.rests_and_all_are_back(Some(soon)));
+        drop(waits);
+        let away = owner.leaves(|running| &mut running.away).unwrap();
+        assert!(!owner.rests_and_all_are_back(Some(soon)));
+        let ending = Arc::clone(&owner);
+        let end = thread::spawn(move || ending.end(Duration::from_secs(40)));
+        drop(away);
+        assert!(end.join().unwrap());
+        assert!(owner.leaves(|running| &mut running.away).is_err());
     }
 
     #[test]
