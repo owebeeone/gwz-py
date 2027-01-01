@@ -18,6 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 from gwz import Client
+from gwz.bridge import _Calls
 from gwz.errors import GwzError, GwzOperationError
 from native_helpers import create_workspace_with_member, git, native_client, native_module
 
@@ -63,6 +64,7 @@ def asked(server: socket.socket) -> socket.socket:
 PROGRAM = """
 import asyncio, sys, threading
 from gwz import Client
+from gwz.bridge import _Calls
 
 async def main():
     client = Client(root=sys.argv[1])
@@ -159,6 +161,7 @@ WRITER = """
 import asyncio, sys
 from pathlib import Path
 from gwz import Client
+from gwz.bridge import _Calls
 
 async def main():
     client = Client(root=sys.argv[1])
@@ -260,7 +263,29 @@ def test_many_calls_at_once_share_a_few_threads(workspace: Path) -> None:
             await asyncio.gather(*calls)
 
     asyncio.run(main())
-    assert 1 < most <= 32
+    assert most <= 32
+
+
+def test_as_many_threads_work_as_are_allowed_and_no_more() -> None:
+    calls = _Calls(3)
+    go_on, all_done = threading.Event(), threading.Event()
+    begun, done = threading.Semaphore(0), []
+
+    def work() -> None:
+        begun.release()
+        go_on.wait(60)
+        done.append(threading.current_thread())
+        if len(done) == 20:
+            all_done.set()
+
+    for _ in range(20):
+        calls.start(work)
+    for _ in range(3):
+        assert begun.acquire(timeout=60)
+    assert not begun.acquire(timeout=0.05)
+    go_on.set()
+    assert all_done.wait(60)
+    assert len(set(done)) == 3
 
 
 def test_a_forgotten_client_stays_for_the_end_only_while_it_works(
@@ -304,6 +329,7 @@ def test_a_forgotten_client_stays_for_the_end_only_while_it_works(
 FORK = """
 import asyncio, gc, os, sys
 from gwz import Client
+from gwz.bridge import _Calls
 from gwz.errors import GwzError
 from gwz.protocol.generated import TransportOptions
 
