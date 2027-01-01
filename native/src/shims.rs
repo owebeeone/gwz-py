@@ -46,8 +46,12 @@ impl Programs {
             gwz_core::git::Git2Backend::for_operation(self.cancel.clone(), self.terminal.clone());
         let silence = gwz_core::git::server_silence();
         let http = gwz_http::Settings::from_environment(silence, env!("CARGO_PKG_VERSION"));
-        let mut connectors: Vec<Arc<dyn Connector>> = vec![Arc::new(Http::new(http).warning(warn))];
-        if let Some(settings) = gwz_ssh::Settings::from_environment(silence) {
+        let ssh = gwz_ssh::Settings::from_environment(silence);
+        let home = ssh.as_ref().map(|settings| settings.home.clone());
+        let http = Http::new(http).warning(warn);
+        let http = http.ruled_by(move || gwz_core::git::sign_in_rules(home.as_deref()));
+        let mut connectors: Vec<Arc<dyn Connector>> = vec![Arc::new(http)];
+        if let Some(settings) = ssh {
             backend = backend.with_home(settings.home.clone());
             connectors.push(Arc::new(Ssh::new(settings)));
         }
