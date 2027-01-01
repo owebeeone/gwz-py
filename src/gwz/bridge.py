@@ -252,9 +252,11 @@ def _at_end(host: Any, process: int) -> None:
     """Python ends, and what the threads of the host do would stop where it is.
 
     So this cancels it, and waits. What waits for a server ends at once then; what writes
-    to a working tree goes on until that is whole. A Ctrl-C ends the waiting.
+    to a working tree goes on until that is whole. It waits for the threads too, which
+    have to be back from the host before Python ends. A Ctrl-C ends the waiting.
     """
-    while process == os.getpid() and not _close(host, _END_LOOK_MS):
+    end = getattr(host, "end", partial(_close, host))
+    while process == os.getpid() and not end(_END_LOOK_MS):
         pass
 
 

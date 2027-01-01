@@ -111,14 +111,23 @@ impl Host {
     /// most if given, and closes the connections. Returns whether all work has ended.
     #[pyo3(signature = (timeout_ms=None))]
     fn close(&self, py: Python<'_>, timeout_ms: Option<u64>) -> bool {
-        py.detach(|| self.owner.close(timeout_ms.map(Duration::from_millis)))
+        let most = timeout_ms.map(Duration::from_millis);
+        self.owner.away_waiting(py, || self.owner.close(most))
     }
 
-    /// Waits until no call and no submitted operation runs, for `timeout_ms` at most if
-    /// given. Returns whether it is so.
+    /// Waits until no call and no submitted operation runs and no thread is in a method
+    /// but `close`, for `timeout_ms` at most if given. Returns whether it is so.
     #[pyo3(signature = (timeout_ms=None))]
     fn rests(&self, py: Python<'_>, timeout_ms: Option<u64>) -> bool {
-        py.detach(|| self.owner.rests(timeout_ms.map(Duration::from_millis)))
+        let most = timeout_ms.map(Duration::from_millis);
+        self.owner
+            .away_waiting(py, || self.owner.rests_and_all_are_back(most))
+    }
+
+    /// For the end of Python, in the thread that ends it: `close`, and waits until every
+    /// other thread is back from here. Returns whether it is so, and then lets none come.
+    fn end(&self, py: Python<'_>, timeout_ms: u64) -> bool {
+        py.detach(|| self.owner.end(Duration::from_millis(timeout_ms)))
     }
 
     /// With `may_ask`, the call's programs may use the terminal.
@@ -141,7 +150,7 @@ impl Host {
         let response_message = response_message.to_owned();
         let request_bytes = request_bytes.to_vec();
 
-        py.detach(move || {
+        self.owner.away(py, move || {
             // It ends after the programs, which hold connections.
             let work = work;
             let programs = shims::Programs {
@@ -177,7 +186,7 @@ impl Host {
         let request_bytes = request_bytes.to_vec();
         let work = self.owner.begin(Cancel::of(cancel)).map_err(error::model)?;
 
-        py.detach(move || {
+        self.owner.away(py, move || {
             dispatch::submit(
                 &method,
                 &request_message,
@@ -205,7 +214,7 @@ impl Host {
         timeout_ms: u64,
     ) -> PyResult<(Vec<Vec<u8>>, bool)> {
         let operation_id = operation_id.to_owned();
-        py.detach(move || {
+        self.owner.away(py, move || {
             let (events, complete) = self.owner.records.wait_events(
                 &operation_id,
                 after_sequence,
@@ -246,7 +255,7 @@ impl Host {
         let log_id = log_id.to_owned();
         let stream_id = stream_id.to_owned();
         let timeout = diff_logs::timeout_from_ms(timeout_ms);
-        py.detach(move || {
+        self.owner.away(py, move || {
             let (records, next_cursor, state) = diff_logs::read(
                 &self.owner.diffs,
                 &log_id,
@@ -278,7 +287,7 @@ impl Host {
         max_records: Option<u32>,
     ) -> PyResult<(Vec<Vec<u8>>, u64, String)> {
         let log_id = log_id.to_owned();
-        py.detach(move || {
+        self.owner.away(py, move || {
             let (records, next_cursor, state) =
                 log_outputs::read(&self.owner.logs, &log_id, cursor, max_records)?;
             Ok((records, next_cursor, state.to_owned()))
@@ -295,7 +304,7 @@ impl Host {
         // The wait must not hold the GIL: it would freeze every Python thread, and
         // a failing worker, which needs the GIL to build its error, would deadlock
         // with the waiter.
-        py.detach(move || {
+        self.owner.away(py, move || {
             let result = self.owner.records.result(&operation_id)?;
             codec::encode_message("encode OperationResult", || result.to_cbor())
         })
@@ -311,7 +320,7 @@ impl Host {
 
     fn merge_operation_response(&self, py: Python<'_>, operation_id: &str) -> PyResult<Vec<u8>> {
         let operation_id = operation_id.to_owned();
-        py.detach(move || {
+        self.owner.away(py, move || {
             let response = self.owner.records.merge_response(&operation_id)?;
             codec::encode_message("encode MergeResponse", || response.to_cbor())
         })
