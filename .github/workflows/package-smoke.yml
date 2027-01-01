@@ -32,7 +32,7 @@ jobs:
           repository: owebeeone/gwz-core
           path: gwz-core
 
-      - name: Check out gwz-crates and git2-rs beside them
+      - name: Check out gwz-crates, gwz-git and git2-rs beside them
         shell: bash
         run: bash gwz-py/.github/checkout-neighbours.sh
 
@@ -105,7 +105,7 @@ jobs:
           repository: owebeeone/gwz-core
           path: gwz-core
 
-      - name: Check out gwz-crates and git2-rs beside them
+      - name: Check out gwz-crates, gwz-git and git2-rs beside them
         shell: bash
         run: bash gwz-py/.github/checkout-neighbours.sh
 
@@ -142,7 +142,7 @@ jobs:
           repository: owebeeone/gwz-core
           path: gwz-core
 
-      - name: Check out gwz-crates and git2-rs beside them
+      - name: Check out gwz-crates, gwz-git and git2-rs beside them
         shell: bash
         run: bash gwz-py/.github/checkout-neighbours.sh
 

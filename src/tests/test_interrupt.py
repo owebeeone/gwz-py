@@ -253,7 +253,7 @@ def test_ctrl_c_between_two_programs_of_a_commit_stops_it_with_a_report(
     if options:
         assert json.loads(session.screen)["errors"][0]["code"] == "Cancelled"
     else:
-        assert session.screen.strip().endswith("git was stopped: the operation was cancelled")
+        assert session.screen.strip().endswith("git commit was stopped: the operation was cancelled")
         assert "Traceback" not in session.screen
 
 

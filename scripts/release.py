@@ -6,8 +6,8 @@ way as gwz-cli: on ``main`` the native crate depends on a sibling
 ``../gwz-core`` checkout, while on ``release`` it depends on exactly the
 gwz-core release of its own version from crates.io, ``gwz-core = "=X.Y.Z"``,
 in place of the git + tag pin of 1.0.21 and earlier (gwz-core
-dev-docs/GwzCratesIoPlan.md D7), and takes the crates of ``../gwz-crates`` and
-``../git2-rs`` by their version alone.
+dev-docs/GwzCratesIoPlan.md D7), and takes the crates of ``../gwz-crates``,
+``../gwz-git`` and ``../git2-rs`` by their version alone.
 
 For a release tag ``vX.Y.Z`` this script:
 
@@ -274,7 +274,7 @@ def entry_key(line: str) -> str:
 
 def reconcile_cargo_toml(worktree: Path, version: str) -> bool:
     """Pin gwz-core to exactly `version` from crates.io, and set the package version to it. The
-    crates of gwz-crates and git2-rs keep their version and lose their path.
+    crates of gwz-crates, gwz-git and git2-rs keep their version and lose their path.
 
     Accepts the gwz-core lines in CORE_PINS and refuses every other shape, a `branch` pin, extra
     keys such as `features` or a requirement that is not exact, since rewriting one would

@@ -9,7 +9,7 @@ path. Checked here without a network or cargo:
 - its pin check, which the publish workflow runs too, accepts the registry release and refuses
   a git-tag pin, a version skew, and any package that does not come from crates.io;
 - a merge of main into release whose Cargo.toml conflicts ends on the registry pin;
-- the crates of gwz-crates and git2-rs end on their version alone, and a release is refused by
+- the crates of gwz-crates, gwz-git and git2-rs end on their version alone, and a release is refused by
   name when an index lacks one of them (a stand-in index on this machine);
 - the publish workflow's own step refuses a git-tag pin and accepts `=1.0.22`;
 - RELEASE.md names every native dependency pin.
