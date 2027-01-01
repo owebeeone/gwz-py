@@ -16,12 +16,12 @@ project's own crates come from:
 
 - **`main` (dev):** `gwz-core = { path = "../gwz-core" }` - builds against the
   local sibling checkout, so `../gwz-core` must be checked out next to this repo,
-  and `../gwz-crates` and `../git2-rs`, which it builds with. CI takes those two
+  and `../gwz-crates`, `../gwz-git` and `../git2-rs`, which it builds with. CI takes those three
   at the commits `.github/*.commit` pin (`.github/checkout-neighbours.sh`).
   **Do not cut release tags here.**
 - **`release`:** `gwz-core = "=X.Y.Z"` - exactly the gwz-core release of the
   same version, from crates.io, as gwz-cli's `release` branch pins it, so wheel
-  builds are reproducible. A crate of `gwz-crates` or `git2-rs` keeps its
+  builds are reproducible. A crate of `gwz-crates`, `gwz-git` or `git2-rs` keeps its
   `version` and loses its `path`. **Release tags are cut off `release`.**
 
 Releases through 1.0.21 pinned gwz-core by git tag (gwz-core
