@@ -25,7 +25,7 @@ from gwz.protocol.generated import (
 )
 from gwz.client_helpers import sources
 
-from native_helpers import native_module
+from native_helpers import native_host
 
 _METHOD = ("init_from_sources", "InitFromSourcesRequest", "InitFromSourcesResponse")
 
@@ -79,7 +79,7 @@ def events(native, operation_id: str) -> list[OperationEvent]:
 def test_a_request_id_reused_after_its_operation_ended_gets_a_fresh_record(
     tmp_path: Path,
 ) -> None:
-    native = native_module()
+    native = native_host()
     first = submit(native, init_request(tmp_path, "req_reused", "first"))
     assert "first-source" in failure(native, first)
     first_events = [event.kind for event in events(native, first)]
@@ -95,7 +95,7 @@ def test_a_request_id_reused_after_its_operation_ended_gets_a_fresh_record(
 def test_a_request_id_that_matches_a_live_operation_is_refused_before_any_effect(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    native = native_module()
+    native = native_host()
     monkeypatch.setenv("GWZ_PY_TEST_EVENT_DELAY_MS", "3000")
     running = submit(native, init_request(tmp_path, "req_live", "running"))
     duplicate = tmp_path / "duplicate"
@@ -118,7 +118,7 @@ def test_a_request_id_that_matches_a_live_operation_is_refused_before_any_effect
 def test_a_failed_call_ends_its_record_so_its_request_id_can_run_again(
     tmp_path: Path,
 ) -> None:
-    native = native_module()
+    native = native_host()
     with pytest.raises(RuntimeError) as failed:
         native.call(*_METHOD, init_request(tmp_path, "req_called", "called"))
     assert getattr(failed.value, "code", None) == "GitCommandFailed"

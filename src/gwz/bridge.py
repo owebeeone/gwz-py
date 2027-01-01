@@ -1,9 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+import atexit
+import contextlib
+import contextvars
 import os
 import signal
-from collections.abc import AsyncIterator, Iterable
+import threading
+import weakref
+from collections import deque
+from collections.abc import AsyncIterator, Callable, Iterable
+from functools import partial
 from typing import Any, NamedTuple, Protocol, TypeAlias
 
 from .errors import GwzBridgeError, GwzCoreLoadError, GwzProtocolError
@@ -11,6 +18,10 @@ from .protocol.codec import decode_message, encode_message, event_message_name, 
 
 NativeBytePayload: TypeAlias = bytes | bytearray | memoryview
 _EVENT_WAIT_TIMEOUT_MS = 30_000
+# How often the end of Python, while it waits for work, looks whether there was a Ctrl-C.
+_END_LOOK_MS = 100
+# How many calls of one bridge run at once, as many as `asyncio.to_thread` would run.
+_MOST_CALLS = min(32, (os.cpu_count() or 1) + 4)
 _DIFF_OUTPUT_RECORD_MESSAGE = "DiffOutputRecord"
 _LOG_OUTPUT_RECORD_MESSAGE = "LogOutputRecord"
 
@@ -88,7 +99,12 @@ class CoreBridge(Protocol):
         """Idempotently release a commit-log output and its temporary spool."""
 
 
-class NativeModule(Protocol):
+class NativeHost(Protocol):
+    """What one bridge owns: its connections, its running work and its records."""
+
+    def close(self, timeout_ms: int | None = None) -> bool:
+        """Take no more work on, cancel what runs, wait for its end, and close the connections."""
+
     def call(
         self,
         method: str,
@@ -153,15 +169,138 @@ class NativeModule(Protocol):
         """Release a commit-log output spool."""
 
 
+class NativeModule(Protocol):
+    def open_host(self, keep_operations: int | None, keep_connections: bool) -> NativeHost:
+        """Return a new host. A test's stand-in may be one itself instead."""
+
+
+def _start(run: Callable[[], None]) -> None:
+    threading.Thread(target=run, name="gwz", daemon=True).start()
+
+
+class _Calls:
+    """Runs what it is given in threads, `most` at once; the rest waits its turn."""
+
+    def __init__(self, most: int) -> None:
+        self._most = self._free = most
+        self._waiting: deque[Callable[[], None]] = deque()
+        self._lock = threading.Lock()
+
+    def start(self, run: Callable[[], None]) -> None:
+        with self._lock:
+            self._waiting.append(run)
+            if self._free == 0:
+                return
+            self._free -= 1
+        try:
+            _start(self._work)
+        except RuntimeError:
+            # No thread is to be had. Those at work will do it, if there are any.
+            with self._lock:
+                self._free += 1
+                if self._free == self._most and run in self._waiting:
+                    self._waiting.remove(run)
+                    raise
+
+    def _work(self) -> None:
+        while True:
+            with self._lock:
+                if not self._waiting:
+                    self._free += 1
+                    return
+                run = self._waiting.popleft()
+            run()
+
+
+async def _in_thread(
+    function: Callable[..., Any],
+    *arguments: Any,
+    start: Callable[[Callable[[], None]], None] = _start,
+) -> Any:
+    """As `asyncio.to_thread`, but the end of Python does not wait for the thread."""
+    loop = asyncio.get_running_loop()
+    answer: asyncio.Future[Any] = loop.create_future()
+
+    def tell(give: Callable[[Any], None], outcome: Any) -> None:
+        if not answer.done():
+            give(outcome)
+
+    def run() -> None:
+        if answer.cancelled():
+            return  # While it waited its turn.
+        try:
+            given = (answer.set_result, function(*arguments))
+        except BaseException as error:
+            given = (answer.set_exception, error)
+        try:
+            loop.call_soon_threadsafe(tell, *given)
+        except RuntimeError:
+            pass  # Nobody waits: the loop is closed.
+
+    context = contextvars.copy_context()
+    start(partial(context.run, run))
+    return await answer
+
+
+def _close(host: Any, timeout_ms: int | None) -> bool:
+    """Whether all that ran there has ended."""
+    close = getattr(host, "close", None)
+    return close is None or close(timeout_ms) is not False
+
+
+def _at_end(host: Any, process: int) -> None:
+    """Python ends, and what the threads of the host do would stop where it is.
+
+    So this cancels it, and waits. What waits for a server ends at once then; what writes
+    to a working tree goes on until that is whole. A Ctrl-C ends the waiting.
+    """
+    while process == os.getpid() and not _close(host, _END_LOOK_MS):
+        pass
+
+
+def _forgotten(host: Any, process: int, at_end: Callable[[], None]) -> None:
+    """The bridge of `host` is gone. An operation that it has submitted may still run."""
+    rests = getattr(host, "rests", None)
+    if process != os.getpid() or rests is None or rests(0):
+        atexit.unregister(at_end)
+        return
+
+    def wait() -> None:
+        rests()
+        atexit.unregister(at_end)
+
+    with contextlib.suppress(RuntimeError):  # Python ends, or has no thread for this.
+        _start(wait)
+
+
 def _terminal_is_ours() -> bool:
     """False in the background of a script; see `Interrupt` in gwz-cli/src/interrupt.rs."""
     return os.isatty(0) or signal.getsignal(signal.SIGINT) != signal.SIG_IGN
 
 
 class NativeCoreBridge:
-    """Loader for the future PyO3 extension that embeds gwz-core."""
+    """gwz-core in this process, through its PyO3 extension.
 
-    def __init__(self, native: NativeModule | None = None) -> None:
+    The bridge owns its connections, its running work and the records of its operations,
+    until `close`.
+
+    `keep_operations` is how many operations that have ended can still be asked for their
+    events and results: the last ones, or all with None. It should not be less than how many
+    run at once, or one can be forgotten before its result is read. As many outputs of `diff`
+    and `log` are kept. `keep_connections` is whether an operation may use the connections of
+    an earlier one. It signs in again over them, and they are closed a minute after the last
+    operation that used one.
+
+    After a `fork`, the child begins anew, without what its parent has kept.
+    """
+
+    def __init__(
+        self,
+        native: NativeModule | None = None,
+        *,
+        keep_operations: int | None = 100,
+        keep_connections: bool = True,
+    ) -> None:
         if native is None:
             try:
                 from . import _gwz_core
@@ -171,12 +310,45 @@ class NativeCoreBridge:
                     "or build the native gwz-core extension"
                 ) from exc
             native = _gwz_core
-        self._native = native
-        # A test's stand-in may not have it.
+        if keep_operations is not None and keep_operations < 1:
+            raise ValueError("keep_operations must be at least 1, or None to keep all")
+        # A test's stand-in may not have these.
+        open_host = getattr(native, "open_host", None)
+        self._open_host: Callable[[], Any] = (
+            partial(open_host, keep_operations, keep_connections) if open_host else lambda: native
+        )
         self._make_cancel = getattr(native, "Cancel", None)
+        self._beginning = threading.Lock()
+        self._begin()
+
+    def _begin(self) -> None:
+        process = os.getpid()
+        self._opened = host = self._open_host()
         # The `Cancel` of each running call, by itself, and of each submitted
         # operation that is not known to have ended nor cancelled, by its ID.
         self._running: dict[Any, Any] = {}
+        self._calls = _Calls(_MOST_CALLS)
+        at_end = partial(_at_end, host, process)
+        atexit.register(at_end)
+        weakref.finalize(self, _forgotten, host, process, at_end).atexit = False
+        # Last, for another thread goes by it.
+        self._process = process
+
+    @property
+    def _host(self) -> Any:
+        if self._process != os.getpid():
+            with self._beginning:
+                if self._process != os.getpid():
+                    self._begin()
+        return self._opened
+
+    async def close(self) -> None:
+        """End everything that runs, as by `cancel`, and close the connections.
+
+        Returns when all has ended. Later calls are refused. The records of its
+        operations can be read on.
+        """
+        await _in_thread(_close, self._host, None)
 
     def cancel(self) -> bool:
         """End the calls and operations of this bridge that run `git` or work with remotes.
@@ -186,6 +358,8 @@ class NativeCoreBridge:
         such a call. One that waits for a server returns at once, and one that is at work
         with a repository in a folder when that is done.
         """
+        if self._process != os.getpid():
+            return False
         ended = [cancel.cancel() for cancel in list(self._running.values())]
         # An operation can end without anyone who reads its events or its result.
         self._running = {
@@ -208,13 +382,14 @@ class NativeCoreBridge:
         cancel = None if self._make_cancel is None else self._make_cancel()
         programs = () if cancel is None else (cancel, _terminal_is_ours())
         work = asyncio.ensure_future(
-            asyncio.to_thread(
-                self._native.call,
+            _in_thread(
+                self._host.call,
                 method,
                 request_message,
                 response_message,
                 request_bytes,
                 *programs,
+                start=self._calls.start,
             )
         )
         if cancel is not None:
@@ -245,14 +420,15 @@ class NativeCoreBridge:
         request_bytes = encode_message(request_message, request)
         cancel = None if self._make_cancel is None else self._make_cancel()
         try:
-            submit = getattr(self._native, "submit")
-            response_bytes = await asyncio.to_thread(
+            submit = getattr(self._host, "submit")
+            response_bytes = await _in_thread(
                 submit,
                 method,
                 request_message,
                 response_message,
                 request_bytes,
                 *(() if cancel is None else (cancel,)),
+                start=self._calls.start,
             )
         except AttributeError:
             return await self.call(method, request_message, response_message, request)
@@ -279,7 +455,7 @@ class NativeCoreBridge:
 
         async def _events() -> AsyncIterator[Any]:
             message_name = event_message_name()
-            if not hasattr(self._native, "wait_events"):
+            if not hasattr(self._host, "wait_events"):
                 for item in await self._event_bytes(operation_id):
                     yield decode_message(message_name, _bytes(item, message_name))
                 return
@@ -308,7 +484,7 @@ class NativeCoreBridge:
 
     async def _event_bytes(self, operation_id: str) -> list[NativeBytePayload]:
         try:
-            return await asyncio.to_thread(lambda: list(self._native.subscribe_events(operation_id)))
+            return await _in_thread(lambda: list(self._host.subscribe_events(operation_id)))
         except GwzBridgeError:
             raise
         except Exception as exc:
@@ -322,8 +498,8 @@ class NativeCoreBridge:
         after_sequence: int,
     ) -> tuple[list[NativeBytePayload], bool]:
         try:
-            wait_events = getattr(self._native, "wait_events")
-            event_bytes, complete = await asyncio.to_thread(
+            wait_events = getattr(self._host, "wait_events")
+            event_bytes, complete = await _in_thread(
                 wait_events,
                 operation_id,
                 after_sequence,
@@ -339,7 +515,7 @@ class NativeCoreBridge:
 
     async def operation_result(self, operation_id: str) -> Any:
         try:
-            result_bytes = await asyncio.to_thread(self._native.operation_result, operation_id)
+            result_bytes = await _in_thread(self._host.operation_result, operation_id)
         except GwzBridgeError:
             raise
         except Exception as exc:
@@ -352,8 +528,8 @@ class NativeCoreBridge:
     async def merge_operation_response(self, operation_id: str) -> Any:
         message_name = "MergeResponse"
         try:
-            response_bytes = await asyncio.to_thread(
-                self._native.merge_operation_response,
+            response_bytes = await _in_thread(
+                self._host.merge_operation_response,
                 operation_id,
             )
         except GwzBridgeError:
@@ -375,8 +551,8 @@ class NativeCoreBridge:
         timeout_ms: int | None = None,
     ) -> DiffLogRead:
         try:
-            records, next_cursor, state = await asyncio.to_thread(
-                self._native.diff_log_read,
+            records, next_cursor, state = await _in_thread(
+                self._host.diff_log_read,
                 log_id,
                 stream_id,
                 cursor,
@@ -401,7 +577,7 @@ class NativeCoreBridge:
 
     async def diff_log_end_stream(self, log_id: str, stream_id: str) -> None:
         try:
-            await asyncio.to_thread(self._native.diff_log_end_stream, log_id, stream_id)
+            await _in_thread(self._host.diff_log_end_stream, log_id, stream_id)
         except GwzBridgeError:
             raise
         except Exception as exc:
@@ -417,8 +593,8 @@ class NativeCoreBridge:
         max_records: int | None = None,
     ) -> LogOutputRead:
         try:
-            records, next_cursor, state = await asyncio.to_thread(
-                self._native.log_output_read,
+            records, next_cursor, state = await _in_thread(
+                self._host.log_output_read,
                 log_id,
                 cursor,
                 max_records,
@@ -444,7 +620,7 @@ class NativeCoreBridge:
 
     async def log_output_release(self, log_id: str) -> None:
         try:
-            await asyncio.to_thread(self._native.log_output_release, log_id)
+            await _in_thread(self._host.log_output_release, log_id)
         except GwzBridgeError:
             raise
         except Exception as exc:

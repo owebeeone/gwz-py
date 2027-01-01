@@ -144,7 +144,7 @@ def test_native_stream_yields_before_operation_result_is_ready(tmp_path: Path, m
         first = await iterator.__anext__()
         # A plain call, with no await between the event and the check: no
         # task or callback order can change the answer.
-        pending = native_module().try_operation_result(first.operation_id) is None
+        pending = client.bridge._host.try_operation_result(first.operation_id) is None
         events = [first]
         async for event in iterator:
             events.append(event)

@@ -1,36 +1,16 @@
-//! Process-global store of diff output logs — the PyO3 mirror of the
-//! `operations.rs` operation store, but for `diff.output` byte streams.
+//! Reading the `diff.output` byte streams.
 //!
-//! `gwz_core::diff::handle_diff` mints an output `log_id` into a
-//! [`DiffLogRegistry`](gwz_core::diff::DiffLogRegistry) and, in the in-process v0
-//! model, runs the producer to completion synchronously before returning. For the
-//! `diff.output` reader to read those bytes on a *later* PyO3 call, the registry
-//! must outlive the `diff` call. This module owns one process-global registry
-//! (`OnceLock`), matching how `operations.rs` owns one process-global operation
-//! store: the `diff` dispatch borrows it to run `handle_diff`; the
-//! `diff_log_read` / `diff_log_end_stream` pyfunctions borrow it to read and to
-//! end streams.
-//!
-//! The registry is keyed by `log_id`; `log_id`s are minted uniquely per process
-//! (`difflog_<n>`), so a single shared registry never collides across concurrent
-//! diff operations. Nothing here inspects payloads — the log layer hands back the
-//! opaque taut-encoded `DiffOutputRecord` blobs the producer pushed.
-
-use std::sync::OnceLock;
+//! `gwz_core::diff::handle_diff` mints an output `log_id` into the
+//! [`DiffLogRegistry`](gwz_core::diff::DiffLogRegistry) of the client's
+//! [`Owner`](crate::host::Owner) and runs the producer to completion before it returns.
+//! Nothing here inspects payloads: the log layer hands back the opaque taut-encoded
+//! `DiffOutputRecord` blobs the producer pushed.
 
 use pyo3::PyResult;
 
 use gwz_core::diff::{DiffLogRegistry, LogReadRequest, LogReadResponse, LogReadState};
 
 use crate::error;
-
-static REGISTRY: OnceLock<DiffLogRegistry> = OnceLock::new();
-
-/// The one process-global diff-output log registry. `handle_diff` mints into it;
-/// the reader/end-stream pyfunctions read from it.
-pub(crate) fn registry() -> &'static DiffLogRegistry {
-    REGISTRY.get_or_init(DiffLogRegistry::new)
-}
 
 /// One blocking read against a registered log by id (the `diff.output` reader
 /// path). `cursor = None` reads from the first record; `timeout_ms = None` blocks
@@ -39,6 +19,7 @@ pub(crate) fn registry() -> &'static DiffLogRegistry {
 /// payloads (opaque taut-encoded `DiffOutputRecord` blobs), the always-present
 /// resume cursor, and the delivery state as a stable lowercase string.
 pub(crate) fn read(
+    registry: &DiffLogRegistry,
     log_id: &str,
     stream_id: &str,
     cursor: Option<u64>,
@@ -53,7 +34,7 @@ pub(crate) fn read(
         max_bytes,
         timeout_ms,
     };
-    let response = registry()
+    let response = registry
         .read(log_id, &request)
         .map_err(|err| error::runtime(err.to_string()))?;
     Ok(project(response))
@@ -64,8 +45,8 @@ pub(crate) fn read(
 /// Unknown `log_id` is treated as already-released (idempotent, no error) so a
 /// client's cancellation/close path never fails on a log the operation already
 /// dropped.
-pub(crate) fn end_stream(log_id: &str, stream_id: &str) {
-    if let Ok(log) = registry().get(log_id) {
+pub(crate) fn end_stream(registry: &DiffLogRegistry, log_id: &str, stream_id: &str) {
+    if let Ok(log) = registry.get(log_id) {
         log.end_stream(stream_id);
     }
 }
