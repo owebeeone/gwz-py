@@ -13,9 +13,9 @@ crate-type = ["cdylib"]
 
 [dependencies]
 gwz-core = { path = "../gwz-core" }
-gwz-connect = { path = "../gwz-crates/crates/gwz-connect", version = "0.2.0" }
-gwz-http = { path = "../gwz-crates/crates/gwz-http", version = "0.2.0" }
-gwz-ssh = { path = "../gwz-crates/crates/gwz-ssh", version = "0.2.0" }
+gwz-connect = { path = "../gwz-crates/crates/gwz-connect", version = "0.3.0" }
+gwz-http = { path = "../gwz-crates/crates/gwz-http", version = "0.3.0" }
+gwz-ssh = { path = "../gwz-crates/crates/gwz-ssh", version = "0.3.0" }
 # No `extension-module` here, so that `cargo test` links libpython: maturin
 # enables it for the extension, from pyproject.toml's [tool.maturin] features.
 pyo3 = { version = "0.28.3", features = ["abi3-py310"] }
