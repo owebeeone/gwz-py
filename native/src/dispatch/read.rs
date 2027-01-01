@@ -71,13 +71,6 @@ pub(crate) fn call(
         "create_workspace" => {
             call_create_workspace(method, request_message, response_message, request_bytes)
         }
-        "init_from_sources" => call_init_from_sources(
-            method,
-            request_message,
-            response_message,
-            request_bytes,
-            caller,
-        ),
         "add_existing_repo" => call_add_existing_repo(
             method,
             request_message,
@@ -148,36 +141,6 @@ fn call_create_workspace(
         gwz_core::workspace_ops::handle_create_workspace(request, operation_id)
     })?;
     codec::encode_message("encode CreateWorkspaceResponse", || response.to_cbor())
-}
-
-fn call_init_from_sources(
-    method: &str,
-    request_message: &str,
-    response_message: &str,
-    request_bytes: &[u8],
-    caller: &Caller<'_>,
-) -> PyResult<Vec<u8>> {
-    codec::require_request(method, request_message, "InitFromSourcesRequest")?;
-    codec::require_response(method, response_message, "InitFromSourcesResponse")?;
-
-    let request = codec::decode_message(request_bytes, "decode InitFromSourcesRequest", |cbor| {
-        gwz_core::InitFromSourcesRequest::from_cbor(cbor)
-    })?;
-    let request_id = request.meta.request_id.clone();
-    let start = caller.cwd;
-    let (response, recorder) =
-        shims::backend_with_events(&request_id, caller, |backend, operation_id, events| {
-            gwz_core::workspace_ops::handle_init_from_sources(
-                backend,
-                &caller.programs.call(),
-                start,
-                request,
-                operation_id,
-                events,
-            )
-        })?;
-    recorder.finish(&response.response)?;
-    codec::encode_message("encode InitFromSourcesResponse", || response.to_cbor())
 }
 
 fn call_add_existing_repo(

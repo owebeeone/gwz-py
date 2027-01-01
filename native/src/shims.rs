@@ -39,23 +39,44 @@ pub(crate) struct Programs {
     pub(crate) terminal: Option<gwz_core::git::SharedTerminal>,
 }
 
-impl Programs {
-    /// For one operation. Its connections end with it, however long the process goes on.
-    fn backend(&self) -> gwz_core::git::Git2Backend {
-        let mut backend =
-            gwz_core::git::Git2Backend::for_operation(self.cancel.clone(), self.terminal.clone());
+/// What reaches remotes, for one operation. Its connections end with it, however long the
+/// process goes on.
+pub(crate) struct Remotes {
+    pub(crate) connector: Arc<dyn Connector>,
+    pub(crate) home: Option<std::path::PathBuf>,
+}
+
+impl Remotes {
+    pub(crate) fn new() -> Self {
         let silence = gwz_core::git::server_silence();
         let http = gwz_http::Settings::from_environment(silence, env!("CARGO_PKG_VERSION"));
         let ssh = gwz_ssh::Settings::from_environment(silence);
         let home = ssh.as_ref().map(|settings| settings.home.clone());
         let http = Http::new(http).warning(warn);
-        let http = http.ruled_by(move || gwz_core::git::sign_in_rules(home.as_deref()));
+        let rules = home.clone();
+        let http = http.ruled_by(move || gwz_core::git::sign_in_rules(rules.as_deref()));
         let mut connectors: Vec<Arc<dyn Connector>> = vec![Arc::new(http)];
-        if let Some(settings) = ssh {
-            backend = backend.with_home(settings.home.clone());
-            connectors.push(Arc::new(Ssh::new(settings)));
+        connectors.extend(ssh.map(|ssh| Arc::new(Ssh::new(ssh)) as Arc<dyn Connector>));
+        Self {
+            connector: Arc::new(Several(connectors)),
+            home,
         }
-        backend.reaching_remotes_through(Arc::new(Several(connectors)))
+    }
+}
+
+impl Programs {
+    fn backend(&self) -> gwz_core::git::Git2Backend {
+        self.backend_reaching(&Remotes::new())
+    }
+
+    pub(crate) fn backend_reaching(&self, remotes: &Remotes) -> gwz_core::git::Git2Backend {
+        let backend =
+            gwz_core::git::Git2Backend::for_operation(self.cancel.clone(), self.terminal.clone())
+                .reaching_remotes_through(Arc::clone(&remotes.connector));
+        match &remotes.home {
+            Some(home) => backend.with_home(home.clone()),
+            None => backend,
+        }
     }
 
     /// For the calls to remotes. Each is waited for: the process goes on.

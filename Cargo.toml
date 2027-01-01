@@ -1,6 +1,6 @@
 [package]
 name = "gwz-py"
-version = "1.2.0"
+version = "1.3.0"
 edition = "2024"
 license = "GPL-2.0-or-later"
 rust-version = "1.95"
@@ -12,10 +12,10 @@ path = "native/src/lib.rs"
 crate-type = ["cdylib"]
 
 [dependencies]
-gwz-core = "=1.2.0"
-gwz-connect = { version = "0.2.0" }
-gwz-http = { version = "0.2.0" }
-gwz-ssh = { version = "0.2.0" }
+gwz-core = "=1.3.0"
+gwz-connect = { version = "0.3.0" }
+gwz-http = { version = "0.3.0" }
+gwz-ssh = { version = "0.3.0" }
 # No `extension-module` here, so that `cargo test` links libpython: maturin
 # enables it for the extension, from pyproject.toml's [tool.maturin] features.
 pyo3 = { version = "0.28.3", features = ["abi3-py310"] }
