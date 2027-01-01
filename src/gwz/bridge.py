@@ -7,6 +7,7 @@ import os
 import signal
 import threading
 import weakref
+from collections import deque
 from collections.abc import AsyncIterator, Callable, Iterable
 from functools import partial
 from typing import Any, NamedTuple, Protocol, TypeAlias
@@ -16,8 +17,10 @@ from .protocol.codec import decode_message, encode_message, event_message_name, 
 
 NativeBytePayload: TypeAlias = bytes | bytearray | memoryview
 _EVENT_WAIT_TIMEOUT_MS = 30_000
-# How long the end of Python waits for work that it has cancelled.
-_END_TIMEOUT_MS = 1_000
+# How often the end of Python, while it waits for work, looks whether there was a Ctrl-C.
+_END_LOOK_MS = 100
+# How many calls of one bridge run at once, as many as `asyncio.to_thread` would run.
+_MOST_CALLS = min(32, (os.cpu_count() or 1) + 4)
 _DIFF_OUTPUT_RECORD_MESSAGE = "DiffOutputRecord"
 _LOG_OUTPUT_RECORD_MESSAGE = "LogOutputRecord"
 
@@ -170,7 +173,49 @@ class NativeModule(Protocol):
         """Return a new host. A test's stand-in may be one itself instead."""
 
 
-async def _in_thread(function: Callable[..., Any], *arguments: Any) -> Any:
+def _start(run: Callable[[], None]) -> None:
+    threading.Thread(target=run, name="gwz", daemon=True).start()
+
+
+class _Calls:
+    """Runs what it is given in threads, `most` at once; the rest waits its turn."""
+
+    def __init__(self, most: int) -> None:
+        self._most = self._free = most
+        self._waiting: deque[Callable[[], None]] = deque()
+        self._lock = threading.Lock()
+
+    def start(self, run: Callable[[], None]) -> None:
+        with self._lock:
+            self._waiting.append(run)
+            if self._free == 0:
+                return
+            self._free -= 1
+        try:
+            _start(self._work)
+        except RuntimeError:
+            # No thread is to be had. Those at work will do it, if there are any.
+            with self._lock:
+                self._free += 1
+                if self._free == self._most and run in self._waiting:
+                    self._waiting.remove(run)
+                    raise
+
+    def _work(self) -> None:
+        while True:
+            with self._lock:
+                if not self._waiting:
+                    self._free += 1
+                    return
+                run = self._waiting.popleft()
+            run()
+
+
+async def _in_thread(
+    function: Callable[..., Any],
+    *arguments: Any,
+    start: Callable[[Callable[[], None]], None] = _start,
+) -> Any:
     """As `asyncio.to_thread`, but the end of Python does not wait for the thread."""
     loop = asyncio.get_running_loop()
     answer: asyncio.Future[Any] = loop.create_future()
@@ -180,6 +225,8 @@ async def _in_thread(function: Callable[..., Any], *arguments: Any) -> Any:
             give(outcome)
 
     def run() -> None:
+        if answer.cancelled():
+            return  # While it waited its turn.
         try:
             given = (answer.set_result, function(*arguments))
         except BaseException as error:
@@ -190,15 +237,31 @@ async def _in_thread(function: Callable[..., Any], *arguments: Any) -> Any:
             pass  # Nobody waits: the loop is closed.
 
     context = contextvars.copy_context()
-    threading.Thread(target=context.run, args=(run,), name="gwz", daemon=True).start()
+    start(partial(context.run, run))
     return await answer
 
 
-def _at_end(bridge: weakref.ref[NativeCoreBridge]) -> None:
-    """Python ends. What the threads of the bridge do must not go on without it."""
-    living = bridge()
-    if living is not None:
-        living._end(_END_TIMEOUT_MS)
+def _close(host: Any, timeout_ms: int | None) -> bool:
+    """Whether all that ran there has ended."""
+    close = getattr(host, "close", None)
+    return close is None or close(timeout_ms) is not False
+
+
+def _at_end(host: Any, process: int) -> None:
+    """Python ends, and what the threads of the host do would stop where it is.
+
+    So this cancels it, and waits. What waits for a server ends at once then; what writes
+    to a working tree goes on until that is whole. A Ctrl-C ends the waiting.
+    """
+    while process == os.getpid() and not _close(host, _END_LOOK_MS):
+        pass
+
+
+def _forgotten(host: Any, process: int, at_end: Callable[[], None]) -> None:
+    """The bridge of `host` is gone. An operation that it has submitted may still run."""
+    rests = getattr(host, "rests", None)
+    if process != os.getpid() or rests is None or rests():
+        atexit.unregister(at_end)
 
 
 def _terminal_is_ours() -> bool:
@@ -214,9 +277,12 @@ class NativeCoreBridge:
 
     `keep_operations` is how many operations that have ended can still be asked for their
     events and results: the last ones, or all with None. It should not be less than how many
-    run at once, or one can be forgotten before its result is read. `keep_connections` is whether an
-    operation may use the connections of an earlier one. It signs in again over them, and
-    they are closed after a minute without use.
+    run at once, or one can be forgotten before its result is read. As many outputs of `diff`
+    and `log` are kept. `keep_connections` is whether an operation may use the connections of
+    an earlier one. It signs in again over them, and they are closed when nothing has run for
+    a minute.
+
+    After a `fork`, the child begins anew, without what its parent has kept.
     """
 
     def __init__(
@@ -239,19 +305,31 @@ class NativeCoreBridge:
             raise ValueError("keep_operations must be at least 1, or None to keep all")
         # A test's stand-in may not have these.
         open_host = getattr(native, "open_host", None)
-        self._host: Any = native if open_host is None else open_host(keep_operations, keep_connections)
+        self._open_host: Callable[[], Any] = (
+            partial(open_host, keep_operations, keep_connections) if open_host else lambda: native
+        )
+        self._begin()
         self._make_cancel = getattr(native, "Cancel", None)
+
+    def _begin(self) -> None:
+        self._process = os.getpid()
+        self._opened = host = self._open_host()
         # The `Cancel` of each running call, by itself, and of each submitted
         # operation that is not known to have ended nor cancelled, by its ID.
         self._running: dict[Any, Any] = {}
-        at_end = partial(_at_end, weakref.ref(self))
+        self._calls = _Calls(_MOST_CALLS)
+        at_end = partial(_at_end, host, self._process)
         atexit.register(at_end)
-        weakref.finalize(self, atexit.unregister, at_end).atexit = False
+        weakref.finalize(self, _forgotten, host, self._process, at_end).atexit = False
 
-    def _end(self, timeout_ms: int | None = None) -> None:
-        close = getattr(self._host, "close", None)
-        if close is not None:
-            close(timeout_ms)
+    @property
+    def _host(self) -> Any:
+        if self._process != os.getpid():
+            leave = getattr(self._opened, "leave", None)
+            if leave is not None:
+                leave()
+            self._begin()
+        return self._opened
 
     async def close(self) -> None:
         """End everything that runs, as by `cancel`, and close the connections.
@@ -259,7 +337,7 @@ class NativeCoreBridge:
         Returns when all has ended. Later calls are refused. The records of its
         operations can be read on.
         """
-        await _in_thread(self._end)
+        await _in_thread(_close, self._host, None)
 
     def cancel(self) -> bool:
         """End the calls and operations of this bridge that run `git` or work with remotes.
@@ -269,6 +347,8 @@ class NativeCoreBridge:
         such a call. One that waits for a server returns at once, and one that is at work
         with a repository in a folder when that is done.
         """
+        if self._process != os.getpid():
+            return False
         ended = [cancel.cancel() for cancel in list(self._running.values())]
         # An operation can end without anyone who reads its events or its result.
         self._running = {
@@ -298,6 +378,7 @@ class NativeCoreBridge:
                 response_message,
                 request_bytes,
                 *programs,
+                start=self._calls.start,
             )
         )
         if cancel is not None:
@@ -336,6 +417,7 @@ class NativeCoreBridge:
                 response_message,
                 request_bytes,
                 *(() if cancel is None else (cancel,)),
+                start=self._calls.start,
             )
         except AttributeError:
             return await self.call(method, request_message, response_message, request)

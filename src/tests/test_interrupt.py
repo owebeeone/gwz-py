@@ -219,7 +219,7 @@ def interrupt(method, rest):
 begin = bridge.NativeCoreBridge.__init__
 def begin_with_host(self, *given, **chosen):
     begin(self, *given, **chosen)
-    self._host = Host(self._host)
+    self._opened = Host(self._host)
 bridge.NativeCoreBridge.__init__ = begin_with_host
 sys.exit(cli.main(sys.argv[1:]))
 """

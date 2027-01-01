@@ -41,5 +41,6 @@ fn call_log(
     let response = shims::no_backend(&request_id, |operation_id| {
         gwz_core::operation::handle_log(start, request, operation_id, &caller.programs.owner.logs)
     })?;
+    caller.programs.owner.made_log(&response.output.log_id);
     codec::encode_message("encode LogResponse", || response.to_cbor())
 }

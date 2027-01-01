@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import gc
 import os
 import socket
 import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -141,12 +143,184 @@ def test_closing_a_client_ends_its_work_and_the_next_call_begins_anew(
         connection.close()
         with pytest.raises(GwzError, match="the client is closed"):
             await Client(root=workspace, bridge=bridge).ls()
+        # What it has kept can be read, until something new begins.
+        with pytest.raises(GwzError, match="not found .*the last 100 are kept"):
+            await client.operation_result("op_none")
         await client.ls()
         assert client.bridge is not bridge
         await client.close()
         await client.close()
 
     asyncio.run(main())
+
+
+# It ends once the first of many files is written.
+WRITER = """
+import asyncio, sys
+from pathlib import Path
+from gwz import Client
+
+async def main():
+    client = Client(root=sys.argv[1])
+    task = asyncio.create_task(client.stash(op="push"))
+    first = Path(sys.argv[2])
+
+    def changed():
+        try:
+            return first.stat().st_size == len("changed")
+        except OSError:
+            return False
+
+    while not task.done() and changed():
+        await asyncio.sleep(0)
+    print("done" if task.done() else "at work", flush=True)
+
+asyncio.run(main())
+"""
+
+
+def test_python_ends_only_when_the_working_tree_is_whole(workspace: Path) -> None:
+    repo = workspace / "repos/app"
+    files = [repo / f"{number:04}" for number in range(3000)]
+    for text in ("first", "changed"):
+        for file in files:
+            file.write_text(text)
+        if text == "first":
+            git(repo, "add", "-A")
+            git(repo, "commit", "-q", "-m", "many")
+    program = [sys.executable, "-c", WRITER, str(workspace), str(files[0])]
+    ended = subprocess.run(program, capture_output=True, text=True, timeout=LONG * 3)
+    assert (ended.returncode, ended.stdout) == (0, "at work\n"), ended.stderr
+    assert git(repo, "status", "--porcelain") == ""
+    assert len(git(repo, "stash", "list").splitlines()) == 1
+
+
+def test_a_stream_that_is_read_while_the_client_is_closed_says_so(
+    workspace: Path, silent: socket.socket
+) -> None:
+    async def main() -> None:
+        client = Client(root=workspace)
+        bridge = client.bridge
+
+        async def listen() -> None:
+            async for _ in client.fetch_stream():
+                pass
+
+        listening = asyncio.create_task(listen())
+        with await asyncio.to_thread(asked, silent):
+            await client.close()
+            with pytest.raises(GwzOperationError) as error:
+                await listening
+        assert "cancelled" in str(error.value.member_errors)
+        assert client._read_bridge is bridge
+
+    asyncio.run(main())
+
+
+def test_a_given_bridge_is_not_the_clients_to_close(workspace: Path) -> None:
+    async def main() -> None:
+        given = Client().bridge
+        for _ in range(2):
+            async with Client(root=workspace, bridge=given) as client:
+                await client.ls()
+
+    asyncio.run(main())
+
+
+def test_many_calls_at_once_share_a_few_threads(workspace: Path) -> None:
+    most = 0
+
+    async def main() -> None:
+        nonlocal most
+        async with Client(root=workspace) as client:
+            calls = [asyncio.create_task(client.status()) for _ in range(300)]
+            # One that is cancelled while it waits its turn does not wait for it.
+            await asyncio.sleep(0)
+            calls[-1].cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await calls.pop()
+            while not all(call.done() for call in calls):
+                most = max(most, sum(thread.name == "gwz" for thread in threading.enumerate()))
+                await asyncio.sleep(0.001)
+            await asyncio.gather(*calls)
+
+    asyncio.run(main())
+    assert 1 < most <= 32
+
+
+def test_a_forgotten_client_stays_for_the_end_only_while_it_works(
+    workspace: Path, silent: socket.socket, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    at_end: list[Callable[[], None]] = []
+    recorder = SimpleNamespace(register=at_end.append, unregister=at_end.remove)
+    monkeypatch.setattr("gwz.bridge.atexit", recorder)
+    idle = native_client(workspace)
+    asyncio.run(idle.ls())
+    assert len(at_end) == 1
+    del idle
+    gc.collect()
+    assert at_end == []
+
+    async def begin() -> None:
+        client = Client(root=workspace)
+        events = client.fetch_stream()
+        listening = asyncio.ensure_future(anext(events))
+        connection = await asyncio.to_thread(asked, silent)
+        connections.append(connection)
+        await listening
+
+    connections: list[socket.socket] = []
+    asyncio.run(begin())
+    gc.collect()
+    assert len(at_end) == 1
+    # And the end waits for it, cancelled.
+    started = time.monotonic()
+    at_end[0]()
+    assert time.monotonic() - started < LONG / 2
+    connections[0].close()
+
+
+FORK = """
+import asyncio, os, sys
+from gwz import Client
+from gwz.errors import GwzError
+
+client = Client(root=sys.argv[1])
+
+def fetch():
+    try:
+        asyncio.run(client.fetch())
+    except GwzError as error:
+        print(getattr(error, "member_errors", error), file=sys.stderr)
+
+fetch()
+child = os.fork()
+fetch()
+if child == 0:
+    fetch()
+    os._exit(0)
+_, status = os.waitpid(child, 0)
+fetch()
+sys.exit(os.waitstatus_to_exitcode(status))
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no fork")
+def test_a_child_after_a_fork_has_connections_of_its_own(workspace: Path) -> None:
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        seen: list[bytes] = []
+        ends: list[int] = []
+        threading.Thread(target=answer, args=(server, seen, ends), daemon=True).start()
+        point(workspace, f"http://127.0.0.1:{server.getsockname()[1]}/app")
+        program = [sys.executable, "-W", "ignore", "-c", FORK, str(workspace)]
+        ended = subprocess.run(program, capture_output=True, text=True, timeout=LONG * 3)
+        assert ended.returncode == 0, ended.stderr
+        end = time.monotonic() + LONG
+        while len(ends) < 2:
+            assert time.monotonic() < end, (seen, ends)
+            time.sleep(0.01)
+        # Three of the parent, and two of the child.
+        assert sorted(ends) == [2, 3], seen
 
 
 def test_the_last_operations_can_be_asked_for_their_results(workspace: Path) -> None:
@@ -172,19 +346,68 @@ def test_the_last_operations_can_be_asked_for_their_results(workspace: Path) -> 
     asyncio.run(main())
 
 
-def answer(server: socket.socket, seen: list[bytes]) -> None:
-    """Says to all that it has nothing, and keeps the connection."""
+def answer(server: socket.socket, seen: list[bytes], ends: list[int] | None = None) -> None:
+    """Says to all that it has nothing, and keeps the connection. `ends` gets how many
+    requests each one had."""
 
     def serve(connection: socket.socket) -> None:
+        count = 0
         with contextlib.suppress(OSError), connection:
             while request := connection.recv(65536):
                 seen.append(request.split(b"\r\n")[0])
+                count += 1
                 connection.sendall(b"HTTP/1.1 404 No\r\nContent-Length: 0\r\n\r\n")
             seen.append(b"closed")
+        if ends is not None:
+            ends.append(count)
 
     with contextlib.suppress(OSError):
         while True:
             threading.Thread(target=serve, args=(server.accept()[0],), daemon=True).start()
+
+
+def test_a_hundred_operations_are_kept_if_nobody_says_how_many(workspace: Path) -> None:
+    async def main() -> None:
+        async with Client(root=workspace) as client:
+            operations = [(await client.ls()).response.meta.operation_id]
+            for _ in range(101):
+                async for event in client.fetch_stream():
+                    last = event.operation_id
+                operations.append(last)
+            await client.operation_result(operations[2])
+            with pytest.raises(GwzError, match="not found .*the last 100 are kept"):
+                await client.operation_result(operations[1])
+
+    bare = workspace.parent / "app.git"
+    subprocess.run(["git", "clone", "-q", "--bare", str(workspace / "repos/app"), str(bare)], check=True)
+    point(workspace, str(bare))
+    asyncio.run(main())
+
+
+def test_a_cancelled_call_leaves_the_connections_of_others(workspace: Path, silent: socket.socket) -> None:
+    seen: list[bytes] = []
+    ends: list[int] = []
+
+    async def main() -> None:
+        async with Client(root=workspace) as client:
+            first = asyncio.create_task(client.fetch())
+            connection = await asyncio.to_thread(asked, silent)
+            threading.Thread(target=answer, args=(silent, seen, ends), daemon=True).start()
+            with pytest.raises(GwzOperationError):
+                await client.fetch()
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+            connection.close()
+            with pytest.raises(GwzOperationError):
+                await client.fetch()
+
+    asyncio.run(main())
+    end = time.monotonic() + LONG
+    while not ends:
+        assert time.monotonic() < end, seen
+        time.sleep(0.01)
+    assert ends == [2], seen
 
 
 def test_the_environment_is_read_at_each_operation_and_closing_closes_the_connections(

@@ -51,5 +51,8 @@ fn call_diff(
     let outcome = shims::no_backend(&request_id, |operation_id| {
         gwz_core::diff::handle_diff(start, request, operation_id, &caller.programs.owner.diffs)
     })?;
+    if let Some(output) = &outcome.response.output {
+        caller.programs.owner.made_diff(&output.log_id);
+    }
     codec::encode_message("encode DiffManifestResponse", || outcome.response.to_cbor())
 }

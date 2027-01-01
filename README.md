@@ -55,15 +55,20 @@ A client owns its connections to servers, its running work, and the events and r
 operations. `async with` frees all of it at the end, and so does `await client.close()`: what still runs is
 cancelled and waited for, and the connections are closed.
 
-- **Connections** are used again by the client's later calls, and closed after a minute without use.
+- **Connections** are used again by the client's later calls, and closed when nothing has run for a minute.
   Over SSH a later call first checks that `known_hosts` still lists the server, and has your key sign
-  once more, so a key that asks for a touch asks for each call. Over HTTPS each call asks the credential
-  helper anew. After ten minutes a call makes new connections in any case, and reads the trusted
+  once more, so a key that asks for a touch asks once for each call. If your agent would offer a new key first
+  now, or the server wanted two keys, the call signs in anew. Over HTTPS each call asks the credential helper anew. After ten minutes a call makes new connections in any case, and reads the trusted
   certificates again; `close` does that at once. With `Client(keep_connections=False)` every call makes its own.
 - **The environment**, such as `https_proxy` and `SSH_AUTH_SOCK`, is read at the start of each call.
 - **Records**: the events and results of the last 100 operations that have ended can be asked for.
   `Client(keep_operations=10)` keeps fewer, and `None` keeps all. Keep at least as many as run at once.
-- **The end of Python** does not wait for a call. What still runs is cancelled, and has one second to end.
+  The same number of outputs of `diff` and of `log` is kept.
+- **The end of Python** cancels what still runs and waits for it. What waits for a server ends at once. What
+  changes files in a working tree is finished first, so that no half of it stays behind.
+- **Many calls at once** take turns on at most 32 threads of the client.
+- **A `fork`**, as `multiprocessing` can do it: in the child, the client begins anew with connections of its own.
+- **A bridge that you give** to a client with `bridge=` is yours to close.
 
 ## Python CLI
 

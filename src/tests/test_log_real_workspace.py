@@ -1312,22 +1312,22 @@ import sys
 
 import gwz.cli as cli
 import gwz.cli_log as cli_log
-from gwz.client import Client
+from gwz.bridge import NativeCoreBridge
 
 control = socket.create_connection(
     ("127.0.0.1", int(os.environ["GWZ_S34_CONTROL_PORT"]))
 )
 target = int(os.environ["GWZ_S34_BREAK_WRITE"])
 
-original_release = Client._release_log_output
+original_release = NativeCoreBridge.log_output_release
 
-async def tracked_release(self, log_ref):
+async def tracked_release(self, log_id):
     try:
-        return await original_release(self, log_ref)
+        return await original_release(self, log_id)
     finally:
         control.sendall(b"L\n")
 
-Client._release_log_output = tracked_release
+NativeCoreBridge.log_output_release = tracked_release
 
 if target:
     original_write = cli_log._write_and_flush

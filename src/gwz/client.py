@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import inspect
 import itertools
 from collections.abc import AsyncIterator, Iterable, Sequence
 from dataclasses import fields, replace
@@ -177,8 +176,9 @@ class Client:
     `keep_connections=False` every operation makes its own connections. `bridge` has its
     own such choices, and these do not count then.
 
-    `async with`, or `close`, ends what still runs and closes the connections. A client that
-    is used again afterwards begins anew, without what it kept.
+    `async with`, or `close`, ends what still runs and closes the connections. What the client
+    has kept can still be read then, until it is used for something new: then it begins anew.
+    A given `bridge` is left as it is. Who made it closes it.
     """
 
     def __init__(
@@ -190,8 +190,9 @@ class Client:
         keep_connections: bool = True,
     ) -> None:
         self.root = Path(root) if root is not None else None
-        self._given_bridge = bridge
         self._bridge = bridge
+        self._made_bridge: NativeCoreBridge | None = None
+        self._closed = False
         self._keep_operations = keep_operations
         self._keep_connections = keep_connections
 
@@ -203,22 +204,25 @@ class Client:
 
     async def close(self) -> None:
         """End what still runs, as by a cancel, wait for that, and close the connections."""
-        bridge, self._bridge = self._bridge, self._given_bridge
-        close = getattr(bridge, "close", None)
-        if close is None:
-            return
-        result = close()
-        if inspect.isawaitable(result):
-            await result
+        if self._made_bridge is not None:
+            self._closed = True
+            await self._made_bridge.close()
 
     @property
     def bridge(self) -> CoreBridge:
-        if self._bridge is None:
-            self._bridge = NativeCoreBridge(
+        """What takes new work."""
+        if self._bridge is None or self._closed:
+            self._bridge = self._made_bridge = NativeCoreBridge(
                 keep_operations=self._keep_operations,
                 keep_connections=self._keep_connections,
             )
+            self._closed = False
         return self._bridge
+
+    @property
+    def _read_bridge(self) -> CoreBridge:
+        """What has the events, results and outputs of the work so far, also after `close`."""
+        return self.bridge if self._bridge is None else self._bridge
 
     def meta(
         self,
@@ -317,14 +321,14 @@ class Client:
             ),
         )
 
-    async def _require_transport_capability(self, request: Any) -> None:
+    async def _require_transport_capability(self, bridge: CoreBridge, request: Any) -> None:
         transport = getattr(getattr(request, "meta", None), "transport", None)
         if transport is None or (
             transport.default_identity is None and not transport.remote_identities
         ):
             return
         try:
-            capabilities = await self.bridge.call(
+            capabilities = await bridge.call(
                 "transport_capabilities",
                 "TransportCapabilitiesRequest",
                 "TransportCapabilitiesResponse",
@@ -343,8 +347,9 @@ class Client:
             )
 
     async def _call(self, method: str, request: Any, response_type: type[Any]) -> Any:
-        await self._require_transport_capability(request)
-        result = await self.bridge.call(method, type(request).__name__, response_type.__name__, request)
+        bridge = self.bridge
+        await self._require_transport_capability(bridge, request)
+        result = await bridge.call(method, type(request).__name__, response_type.__name__, request)
         raise_for_response(result)
         return result
 
@@ -354,19 +359,21 @@ class Client:
         request: Any,
         response_type: type[Any],
     ) -> AsyncIterator[OperationEvent]:
-        submit = getattr(self.bridge, "submit", None)
+        # The same to the end, also if the client is closed meanwhile.
+        bridge = self.bridge
+        submit = getattr(bridge, "submit", None)
         if submit is None:
             response = await self._call(method, request, response_type)
         else:
-            await self._require_transport_capability(request)
+            await self._require_transport_capability(bridge, request)
             response = await submit(method, type(request).__name__, response_type.__name__, request)
             raise_for_response(response)
         operation_id = getattr(getattr(response.response, "meta", None), "operation_id", None)
         if operation_id is None:
             return
-        async for event in self.bridge.subscribe_events(operation_id):
+        async for event in bridge.subscribe_events(operation_id):
             yield event
-        await self.operation_result(operation_id)
+        raise_for_response(await bridge.operation_result(operation_id))
 
     async def configure_transport_timeout(self, seconds: int) -> TransportRuntimeResponse:
         if seconds < 0:
@@ -998,7 +1005,8 @@ class Client:
             dry_run=dry_run,
             **meta,
         )
-        submit = getattr(self.bridge, "submit", None)
+        bridge = self.bridge
+        submit = getattr(bridge, "submit", None)
         if submit is None:
             raise GwzBridgeError("bridge does not support submitted merge operations")
         accepted = await submit("merge", "MergeRequest", "MergeResponse", request)
@@ -1010,7 +1018,7 @@ class Client:
         )
         if not operation_id:
             raise GwzBridgeError("submitted merge response is missing operation_id")
-        return MergeOperationHandle(self.bridge, operation_id)
+        return MergeOperationHandle(bridge, operation_id)
 
     def _merge_request(
         self,
@@ -1154,7 +1162,8 @@ class Client:
         """
         log_id = log_ref.log_id if isinstance(log_ref, DiffOutputLogRef) else log_ref
         reader_stream = stream_id or _diff_stream_id()
-        bridge_read = getattr(self.bridge, "diff_log_read", None)
+        bridge = self._read_bridge
+        bridge_read = getattr(bridge, "diff_log_read", None)
         if bridge_read is None:
             raise GwzBridgeError("bridge does not support diff.output log reads")
 
@@ -1189,7 +1198,7 @@ class Client:
                     f"diff.output log {log_id} returned unknown state {answer.state!r}"
                 )
         finally:
-            end_stream = getattr(self.bridge, "diff_log_end_stream", None)
+            end_stream = getattr(bridge, "diff_log_end_stream", None)
             if end_stream is not None:
                 await end_stream(log_id, reader_stream)
 
@@ -1252,8 +1261,9 @@ class Client:
         decode failure, or any other terminal path.
         """
         log_id = log_ref.log_id if isinstance(log_ref, LogOutputLogRef) else log_ref
-        bridge_read = getattr(self.bridge, "log_output_read", None)
-        release = getattr(self.bridge, "log_output_release", None)
+        bridge = self._read_bridge
+        bridge_read = getattr(bridge, "log_output_read", None)
+        release = getattr(bridge, "log_output_release", None)
         if bridge_read is None or release is None:
             raise GwzBridgeError("bridge does not support commit-log output reads")
 
@@ -1276,24 +1286,24 @@ class Client:
                     f"commit-log output {log_id} returned unknown state {answer.state!r}"
                 )
         finally:
-            await self._release_log_output(log_id)
+            await release(log_id)
 
     async def _release_log_output(self, log_ref: LogOutputLogRef | str) -> None:
         """Release an unread or partially consumed operation-scoped log spool."""
         log_id = log_ref.log_id if isinstance(log_ref, LogOutputLogRef) else log_ref
-        release = getattr(self.bridge, "log_output_release", None)
+        release = getattr(self._read_bridge, "log_output_release", None)
         if release is None:
             raise GwzBridgeError("bridge does not support commit-log output release")
         await release(log_id)
 
     def events_subscribe(self, operation_id: str) -> AsyncIterator[OperationEvent]:
-        return self.bridge.subscribe_events(operation_id)
+        return self._read_bridge.subscribe_events(operation_id)
 
     def events(self, operation_id: str) -> AsyncIterator[OperationEvent]:
         return self.events_subscribe(operation_id)
 
     async def operation_result(self, operation_id: str) -> OperationResult:
-        result = await self.bridge.operation_result(operation_id)
+        result = await self._read_bridge.operation_result(operation_id)
         raise_for_response(result)
         return result
 

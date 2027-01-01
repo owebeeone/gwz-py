@@ -101,6 +101,17 @@ impl Host {
         py.detach(|| self.owner.close(timeout_ms.map(Duration::from_millis)))
     }
 
+    /// Whether no call and no submitted operation runs.
+    fn rests(&self) -> bool {
+        self.owner.rests()
+    }
+
+    /// For a child after a `fork`, which has the connections of its parent and none of its
+    /// threads: nothing of this is used, closed or freed any more.
+    fn leave(&self) {
+        std::mem::forget(Arc::clone(&self.owner));
+    }
+
     /// With `may_ask`, the call's programs may use the terminal.
     #[pyo3(signature = (method, request_message, response_message, request_bytes, cancel=None, may_ask=true))]
     #[allow(clippy::too_many_arguments, reason = "the last two have defaults")]

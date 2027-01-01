@@ -98,7 +98,7 @@ def test_operations_reach_remotes_over_ssh_and_share_connections_until_the_end(
     assert len(calls) >= 2 and sum(not call.reused for call in calls) == opened
     assert any(call.reused for call in calls)
     assert any(session.poll() is None for session in server.sessions)
-    asyncio.run(client.close())
+    asyncio.run(client.bridge.close())
     assert all(session.wait(timeout=10) is not None for session in server.sessions)
 
     monkeypatch.chdir(root)
