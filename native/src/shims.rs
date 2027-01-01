@@ -1,6 +1,10 @@
 use std::sync::Arc;
 
-use pyo3::PyResult;
+use gwz_connect::{Connector, Several};
+use gwz_http::Http;
+use gwz_ssh::Ssh;
+use pyo3::exceptions::PyUserWarning;
+use pyo3::prelude::*;
 
 use crate::{dispatch::Caller, error, operations};
 
@@ -15,6 +19,18 @@ pub(crate) fn no_backend<T>(
     handler(operation_id(request_id)).map_err(error::model)
 }
 
+/// Gives Python's `UserWarning`. The thread of the call may do so, as no handler holds
+/// the interpreter. A program that makes errors of warnings sees one in its hook for
+/// errors that nobody can catch, and the call goes on.
+fn warn(text: &str) {
+    Python::attach(|py| {
+        let text = std::ffi::CString::new(text).unwrap_or_default();
+        if let Err(error) = PyErr::warn(py, &py.get_type::<PyUserWarning>(), &text, 1) {
+            error.write_unraisable(py, None);
+        }
+    });
+}
+
 /// What a call needs that can be cancelled, and whose `git` may ask something if
 /// there is a terminal.
 #[derive(Default)]
@@ -24,18 +40,22 @@ pub(crate) struct Programs {
 }
 
 impl Programs {
-    /// For one operation. Its connections over SSH end with it, however long the
-    /// process goes on.
+    /// For one operation. Its connections end with it, however long the process goes on.
     fn backend(&self) -> gwz_core::git::Git2Backend {
-        let backend =
+        let mut backend =
             gwz_core::git::Git2Backend::for_operation(self.cancel.clone(), self.terminal.clone());
         let silence = gwz_core::git::server_silence();
-        match gwz_ssh::Settings::from_environment(silence) {
-            Some(settings) => backend
-                .with_home(settings.home.clone())
-                .reaching_remotes_through(Arc::new(gwz_ssh::Ssh::new(settings))),
-            None => backend,
+        let http = gwz_http::Settings::from_environment(silence, env!("CARGO_PKG_VERSION"));
+        let ssh = gwz_ssh::Settings::from_environment(silence);
+        let home = ssh.as_ref().map(|settings| settings.home.clone());
+        let http = Http::new(http).warning(warn);
+        let http = http.ruled_by(move || gwz_core::git::sign_in_rules(home.as_deref()));
+        let mut connectors: Vec<Arc<dyn Connector>> = vec![Arc::new(http)];
+        if let Some(settings) = ssh {
+            backend = backend.with_home(settings.home.clone());
+            connectors.push(Arc::new(Ssh::new(settings)));
         }
+        backend.reaching_remotes_through(Arc::new(Several(connectors)))
     }
 
     /// For the calls to remotes. Each is waited for: the process goes on.

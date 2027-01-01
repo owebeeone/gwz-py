@@ -123,11 +123,7 @@ jobs:
 
       - name: Install Linux native build prerequisites
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev patchelf
-
-      - name: Install macOS native build prerequisites
-        if: runner.os == 'macOS'
-        run: brew install openssl@3 pkg-config
+        run: sudo apt-get update && sudo apt-get install -y patchelf
 
       - name: Install Python build tools
         # bash fails the step on the first failing command on Windows too.

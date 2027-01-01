@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import signal
@@ -294,22 +295,14 @@ def asked(server: socket.socket) -> socket.socket:
     return connection
 
 
-@pytest.mark.parametrize("twice", [False, True])
-def test_ctrl_c_in_a_fetch_waits_for_libgit2_or_a_second_one(
-    workspace: Path, silent: socket.socket, start: Callable[..., Session], twice: bool
+def test_ctrl_c_in_a_fetch_ends_it_with_a_report(
+    workspace: Path, silent: socket.socket, start: Callable[..., Session]
 ) -> None:
-    session = start(workspace, *GWZ, "fetch", "--jobs", "1")
-    connection = asked(silent)
-    session.press_ctrl_c()
-    time.sleep(0.5)
-    assert not session._ended()
-    if twice:
+    session = start(workspace, *GWZ, "--ssh-timeout", "0", "fetch", "--jobs", "1")
+    with asked(silent):
         session.press_ctrl_c()
-    else:
-        connection.close()
-    session.assert_died_of_ctrl_c()
-    connection.close()
-    assert ("Cancelled" in session.screen) != twice, session.screen
+        session.assert_died_of_ctrl_c()
+    assert "Cancelled" in session.screen, session.screen
     assert "Traceback" not in session.screen
 
 
@@ -326,18 +319,21 @@ def test_a_program_ends_a_fetch_and_goes_on(
                 fetch.cancel()
             else:
                 assert client.bridge.cancel()
-            await asyncio.sleep(0.3)
-            assert not fetch.done() and not other.done()
-            for connection in connections:
-                connection.close()
+            # The server is as silent as before.
             if how == "asyncio":
                 with pytest.raises(asyncio.CancelledError):
                     await fetch
+                assert not other.done()
+                for connection in connections:
+                    with contextlib.suppress(OSError):
+                        connection.sendall(b"HTTP/1.1 404 No\r\nContent-Length: 0\r\n\r\n")
             else:
                 assert "cancelled" in await report(fetch)
             # Only a cancel of the bridge is for all.
             assert ("cancelled" in await report(other)) == (how == "the bridge")
             assert not client.bridge.cancel()
+            for connection in connections:
+                connection.close()
             await client.ls()
 
     async def report(call: asyncio.Task[object]) -> str:
@@ -365,9 +361,6 @@ def test_a_program_ends_a_submitted_fetch(
                 assert client.bridge.cancel()
             if how.endswith("asyncio"):
                 fetch.cancel()
-            await asyncio.sleep(0.3)
-            assert not fetch.done()
-            connection.close()
             if how.endswith("asyncio"):
                 with pytest.raises(asyncio.CancelledError):
                     await fetch
@@ -375,6 +368,7 @@ def test_a_program_ends_a_submitted_fetch(
                 with pytest.raises(GwzOperationError) as error:
                     await fetch
                 assert "cancelled" in str(error.value.member_errors)
+            connection.close()
             assert not client.bridge.cancel()
 
     asyncio.run(main())
@@ -432,10 +426,9 @@ def test_ctrl_c_in_a_clone_says_that_it_was_cancelled(
 ) -> None:
     url = f"http://127.0.0.1:{silent.getsockname()[1]}/lib"
     session = start(workspace, *GWZ, *command, url, "copy")
-    connection = asked(silent)
-    session.press_ctrl_c()
-    connection.close()
-    session.assert_died_of_ctrl_c()
+    with asked(silent):
+        session.press_ctrl_c()
+        session.assert_died_of_ctrl_c()
     assert "gwz: Cancelled: the operation was cancelled" in session.screen
 
 

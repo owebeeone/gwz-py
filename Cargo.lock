@@ -88,6 +88,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d902e3d592a523def97af8f317b08ce16b7ab854c1985a0c671e6f15cebc236"
 
 [[package]]
+name = "atomic-waker"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -336,10 +342,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
+name = "combine"
+version = "4.6.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba5a308b75df32fe02788e748662718f03fde005016435c444eea572398219fd"
+dependencies = [
+ "bytes",
+ "memchr",
+]
+
+[[package]]
 name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
+
+[[package]]
+name = "core-foundation"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b2a6cd9ae233e7f62ba4e9353e81a88df7fc8a5987b8d445b4d90c879bd156f6"
+dependencies = [
+ "core-foundation-sys",
+ "libc",
+]
 
 [[package]]
 name = "core-foundation-sys"
@@ -808,6 +834,17 @@ dependencies = [
 
 [[package]]
 name = "getrandom"
+version = "0.2.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "wasi",
+]
+
+[[package]]
+name = "getrandom"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "899def5c37c4fd7b2664648c28120ecec138e4d395b459e5ca34f9cce2dd77fd"
@@ -855,24 +892,24 @@ dependencies = [
 
 [[package]]
 name = "gwz-connect"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf2c6fe22045d8fd3d4e6f53296998d25a4f4278707a4218dde72695b1d6525b"
+checksum = "a6357ff4c7cea779f3e7de9cfd5a8d88090ad5e272fcf937d80e47c7202fcd70"
 dependencies = [
  "gwz-git-url",
 ]
 
 [[package]]
 name = "gwz-copy-contract"
-version = "0.0.14"
+version = "0.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4b65a8ddacf4bb27571134e8d04e81a0839be84015fa1e095de45c182528dab6"
+checksum = "531c9c3e6c4ac3514e1927f805667087c7faa9f986d9a3b1f9e358cfe25e908a"
 
 [[package]]
 name = "gwz-core"
-version = "1.1.0"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "23e10e5f163755ae432a9c5b1ad68009122c48e39246f3b24748717f73cf8939"
+checksum = "cec5081ce0a047585bf178a5aebe3cfcf2cf2f052cf6703ae75c924c92775445"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
@@ -881,7 +918,6 @@ dependencies = [
  "getrandom 0.3.4",
  "gwz-connect",
  "gwz-copy-contract",
- "gwz-credentials",
  "gwz-family-model",
  "gwz-family-store",
  "gwz-family-store-contract",
@@ -915,9 +951,9 @@ dependencies = [
 
 [[package]]
 name = "gwz-credentials"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "abed958adee6712f904c62a82f4584b6fc3ef8f6541bfea4b955a4038ea9726c"
+checksum = "748d6cb2c5cb78f4c9b4f8283bf4f2ddf7e6f439252855c7aeea753fc021814c"
 dependencies = [
  "aws-lc-rs",
  "base64ct",
@@ -932,15 +968,15 @@ dependencies = [
 
 [[package]]
 name = "gwz-family-model"
-version = "0.0.14"
+version = "0.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "68a43ee0cc4be67a48966e0ed1724e0a1c823d50a334613a884baa1317b0792b"
+checksum = "dfeb93d73c7bfcdd01f2d01e2475db20e281cbb49fc9825825de366608523a4f"
 
 [[package]]
 name = "gwz-family-store"
-version = "0.0.14"
+version = "0.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b66b4312f7615944052110a974ae863d47525e6f8161849756ff2bb3d37b528a"
+checksum = "6574760a9fe14f420cb7ec40f004398d3590b1568b24d7804ec4c0423cbc9c8e"
 dependencies = [
  "gwz-family-model",
  "gwz-family-store-contract",
@@ -950,61 +986,82 @@ dependencies = [
 
 [[package]]
 name = "gwz-family-store-contract"
-version = "0.0.14"
+version = "0.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb62de8f51f62be049499140951747ba9f76464d80f05d04f8ec4910650d691e"
+checksum = "eb87974f7c77a1ce3f9b1fecb7361c7f8c579a2f2d0fa84e1a7e7ddfe53c8e5d"
 dependencies = [
  "gwz-family-model",
 ]
 
 [[package]]
 name = "gwz-git-url"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9bf68e6ece8726b6d084ecfa3595a6543c67787e4a25b13a07f9cf30aac7b7a1"
+checksum = "8c7ff8a6c717737d5bfd8bf51bb13e02ebc8c4488c3635139353519de71db15e"
 
 [[package]]
 name = "gwz-git2"
-version = "0.21.0"
+version = "0.21.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "54555bf17fa9c933a7fa2c205f9825c6d787ba6522cb0062276f917e212903a7"
+checksum = "d333b9387f9ec92d4f5ad40ce1a9d59e2e15c8d10bf849507657648b5620d101"
 dependencies = [
  "bitflags",
  "gwz-libgit2-sys",
  "libc",
  "log",
- "openssl-probe",
- "openssl-sys",
- "url",
 ]
 
 [[package]]
 name = "gwz-history-check"
-version = "0.0.14"
+version = "0.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ddb5ef980b50344f4669c1e99dd376c7ed90afdf071378411866e843f644637"
+checksum = "f83e9013263567b00f6107d98524ea07d44637a44bf1a14b92166c40d3f09b2d"
 dependencies = [
  "gwz-repo-contract",
 ]
 
 [[package]]
-name = "gwz-libgit2-sys"
-version = "0.18.8+1.9.7"
+name = "gwz-http"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e02e114974a102a76815f2159e67ea713b1aa1237ada50f2640aaa3254d0f57"
+checksum = "c083640676c8f3875c806c99cb0e832686da717e9b760c97c385c899fa26349d"
+dependencies = [
+ "aws-lc-rs",
+ "bytes",
+ "cfg-if",
+ "gwz-connect",
+ "gwz-credentials",
+ "gwz-git-url",
+ "gwz-pool",
+ "gwz-process",
+ "gwz-proxy",
+ "gwz-winauth",
+ "hyper",
+ "hyper-util",
+ "rustls",
+ "rustls-platform-verifier",
+ "socket2",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
+name = "gwz-libgit2-sys"
+version = "0.18.9+1.9.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e126346bf2cc0de0d0182fdd09bd67e837bb6556ccca6bf787056a8ab0edf553"
 dependencies = [
  "cc",
  "libc",
  "libz-sys",
- "openssl-sys",
  "pkg-config",
 ]
 
 [[package]]
 name = "gwz-local-disposal"
-version = "0.0.14"
+version = "0.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "54ca6df5822bed9c839b0019094b3307096df864aa191eb40605c643f4dce712"
+checksum = "f4ca84578722d4867ee762d7ca365f2a84d606ecd10b32dd9387b1906818a41d"
 dependencies = [
  "gwz-family-model",
  "gwz-family-store-contract",
@@ -1014,9 +1071,9 @@ dependencies = [
 
 [[package]]
 name = "gwz-local-import"
-version = "0.0.14"
+version = "0.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2894306e383c8c662a57703c331b611c269dd7223047d46e7332e8568de50a7a"
+checksum = "8f33ac242b6d9d0df5ff1577902fab0b9e8ecb0689499a4271e3593bc15a51da"
 dependencies = [
  "gwz-family-model",
  "gwz-repo-contract",
@@ -1024,18 +1081,18 @@ dependencies = [
 
 [[package]]
 name = "gwz-pool"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a840e734fb7ceef7241a02352ce1b7eaff356e2e89a5314885e90c54f26c30a8"
+checksum = "c862c03fd087dfbbb49f50361ab3f39835c6f563c72934364b78b04d640c02a8"
 dependencies = [
  "gwz-connect",
 ]
 
 [[package]]
 name = "gwz-process"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bfe6a246938533139041801e4180dcbb6bba5842b221c9a705c0504cb90370eb"
+checksum = "1ea70b6e7e4ce4dc372ff7dae53ac49895385a6b61e61e0e2b16de8c7f576cba"
 dependencies = [
  "cfg-if",
  "gwz-connect",
@@ -1045,19 +1102,33 @@ dependencies = [
 ]
 
 [[package]]
-name = "gwz-py"
-version = "1.1.0"
+name = "gwz-proxy"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a211beef4ab05eb5eccdd8a0b8db6302d30768faf6501f06d20970bf3e27159"
 dependencies = [
+ "cfg-if",
+ "gwz-connect",
+ "gwz-git-url",
+ "gwz-winauth",
+]
+
+[[package]]
+name = "gwz-py"
+version = "1.2.0"
+dependencies = [
+ "gwz-connect",
  "gwz-core",
+ "gwz-http",
  "gwz-ssh",
  "pyo3",
 ]
 
 [[package]]
 name = "gwz-refcopy"
-version = "0.0.14"
+version = "0.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "35f8329a11e2dfa778efd9f2091f58c16adf0e267f8dd89918f3a2ae81aa3b57"
+checksum = "63fb7529111db4390609ba53c6c3d7da839ed240dc8a97f85ef1c6241f15e3f8"
 dependencies = [
  "gwz-copy-contract",
  "libc",
@@ -1067,15 +1138,15 @@ dependencies = [
 
 [[package]]
 name = "gwz-repo-contract"
-version = "0.0.14"
+version = "0.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2cf6cf692f8cf54dc0507b7a25d0a6353b4f18ffbb5b6c9b8656ec4a956ba5f6"
+checksum = "b35a93f087e159fd23463fe2cfdb2e1df457d1b5d2e83226687f334e5674fb3b"
 
 [[package]]
 name = "gwz-repo-factory"
-version = "0.0.14"
+version = "0.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7ccaa0920eed76b8087ac907a5ca55a30ec9e408a5c9d8b99fd0e6d670c38516"
+checksum = "5381fc352e8dd8d020975c18328857349bd255e3484e645c0ceee4fc100dc9d4"
 dependencies = [
  "gwz-git-url",
  "gwz-repo-contract",
@@ -1083,9 +1154,9 @@ dependencies = [
 
 [[package]]
 name = "gwz-repo-inspect"
-version = "0.0.14"
+version = "0.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2df9a4236e382b6469155af99c642e108b956d61b12fcba983e6dd6ade3e3170"
+checksum = "18a664b5833e3213917f813df43870dbb70f85ef4787d4837278238aa04138b9"
 dependencies = [
  "gwz-git-url",
  "gwz-git2",
@@ -1094,9 +1165,9 @@ dependencies = [
 
 [[package]]
 name = "gwz-ssh"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8d74f2033440b01ab66a267432534b2ff59460eb78006a392404e18c47162327"
+checksum = "b883c5d2f6f37d2e2fdfe9c8cbc93a0e93bbc1cbeba7dfcbde243d26504855cb"
 dependencies = [
  "aws-lc-rs",
  "base64ct",
@@ -1111,19 +1182,29 @@ dependencies = [
 ]
 
 [[package]]
-name = "gwz-work-detector"
-version = "0.0.14"
+name = "gwz-winauth"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "06a58e715810b6ca99d3b35684917f4e0fc259a622a05ffaf62b3fa86b6f22d4"
+checksum = "e81056a8dcc36496281eb70ca9120396b53c47a48d0cb9e7e9f67c292c76d84d"
+dependencies = [
+ "cfg-if",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "gwz-work-detector"
+version = "0.0.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a2831298d67cdba101592c0cb77860378d055ff6ed803d7aba3a2c46d7bcce6d"
 dependencies = [
  "gwz-repo-contract",
 ]
 
 [[package]]
 name = "gwz-workspace-install"
-version = "0.0.14"
+version = "0.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "54d4007dfe2687359595662cfb57a26ba51d25973c822b4081feafbd92806e8b"
+checksum = "c3fab636da82035dfe16b239be6bfcb9ff20b78195418b60eb680c49e875fc29"
 dependencies = [
  "gwz-copy-contract",
  "gwz-family-model",
@@ -1192,6 +1273,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "http"
+version = "1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a07dc2d082802d1782faa5b3c8ac252f3a4fc89f51e76c3f37dc2d1a5b857c05"
+dependencies = [
+ "bytes",
+ "itoa",
+]
+
+[[package]]
+name = "http-body"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca2a8f2913ee65f60facd6a5905613afaa448497a0230cc41ce022d93290bc2c"
+dependencies = [
+ "bytes",
+ "http",
+]
+
+[[package]]
+name = "httparse"
+version = "1.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1201,6 +1308,39 @@ dependencies = [
  "subtle",
  "typenum",
  "zeroize",
+]
+
+[[package]]
+name = "hyper"
+version = "1.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b4103e2402359816f712c8d94e2258d6a1af36030e67bdec27448b22526eb0c"
+dependencies = [
+ "atomic-waker",
+ "bytes",
+ "futures-core",
+ "http",
+ "http-body",
+ "httparse",
+ "itoa",
+ "pin-project-lite",
+ "smallvec",
+ "tokio",
+ "want",
+]
+
+[[package]]
+name = "hyper-util"
+version = "0.1.22"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "94af64f0498600fb68aac31ebe9a148489f3f12b989fc22072be2b82368e268a"
+dependencies = [
+ "bytes",
+ "http",
+ "http-body",
+ "hyper",
+ "pin-project-lite",
+ "tokio",
 ]
 
 [[package]]
@@ -1383,6 +1523,55 @@ name = "itoa"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
+
+[[package]]
+name = "jni"
+version = "0.22.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498"
+dependencies = [
+ "cfg-if",
+ "combine",
+ "jni-macros",
+ "jni-sys",
+ "log",
+ "simd_cesu8",
+ "thiserror",
+ "walkdir",
+ "windows-link 0.2.1",
+]
+
+[[package]]
+name = "jni-macros"
+version = "0.22.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "rustc_version",
+ "simd_cesu8",
+ "syn 2.0.118",
+]
+
+[[package]]
+name = "jni-sys"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c6377a88cb3910bee9b0fa88d4f42e1d2da8e79915598f65fb0c7ee14c878af2"
+dependencies = [
+ "jni-sys-macros",
+]
+
+[[package]]
+name = "jni-sys-macros"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "38c0b942f458fe50cdac086d2f946512305e5631e720728f2a61aabcd47a6264"
+dependencies = [
+ "quote",
+ "syn 2.0.118",
+]
 
 [[package]]
 name = "jobserver"
@@ -1597,21 +1786,9 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "openssl-probe"
-version = "0.1.6"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d05e27ee213611ffe7d6348b942e8f942b37114c00cc03cec254295a4a17852e"
-
-[[package]]
-name = "openssl-sys"
-version = "0.9.117"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b47e7e6bb2c38cd930d25a23b40fa52e068c10e85f3e03a7f5ba5aaca5713695"
-dependencies = [
- "cc",
- "libc",
- "pkg-config",
- "vcpkg",
-]
+checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
 name = "p256"
@@ -1979,6 +2156,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ring"
+version = "0.17.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7"
+dependencies = [
+ "cc",
+ "cfg-if",
+ "getrandom 0.2.17",
+ "libc",
+ "untrusted",
+ "windows-sys 0.52.0",
+]
+
+[[package]]
 name = "rsa"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2127,6 +2318,80 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustls"
+version = "0.23.49"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
+dependencies = [
+ "aws-lc-rs",
+ "once_cell",
+ "rustls-pki-types",
+ "rustls-webpki",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "rustls-native-certs"
+version = "0.8.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a073f5dc7469f984c52ad2752b63b0807745133b6de880b7b64c1ac4c48aec4"
+dependencies = [
+ "openssl-probe",
+ "rustls-pki-types",
+ "schannel",
+ "security-framework",
+]
+
+[[package]]
+name = "rustls-pki-types"
+version = "1.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "102f35f7de7b06d8c61f1cff6592f5253e0dea431c74867aad5dfd70f44663fb"
+dependencies = [
+ "zeroize",
+]
+
+[[package]]
+name = "rustls-platform-verifier"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1167586491e2b18b8bfbb293e8180ec17c201c4f076d7cb3070ca964e7598f98"
+dependencies = [
+ "core-foundation",
+ "core-foundation-sys",
+ "jni",
+ "log",
+ "once_cell",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-platform-verifier-android",
+ "rustls-webpki",
+ "security-framework",
+ "security-framework-sys",
+ "webpki-root-certs",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rustls-platform-verifier-android"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f"
+
+[[package]]
+name = "rustls-webpki"
+version = "0.103.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3a0760a887c14823fca5a1c970b01d47c328c696c0c64829d1df50e8f853fd5"
+dependencies = [
+ "aws-lc-rs",
+ "ring",
+ "rustls-pki-types",
+ "untrusted",
+]
+
+[[package]]
 name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2146,6 +2411,24 @@ checksum = "2f874456e72520ff1375a06c588eaf074b0f01f9e9e1aada45bd9b7954a6e42c"
 dependencies = [
  "cfg-if",
  "cipher",
+]
+
+[[package]]
+name = "same-file"
+version = "1.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
+dependencies = [
+ "winapi-util",
+]
+
+[[package]]
+name = "schannel"
+version = "0.1.29"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "91c1b7e4904c873ef0710c1f407dde2e6287de2bebc1bbbf7d430bb7cbffd939"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2172,6 +2455,29 @@ dependencies = [
  "hybrid-array",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "security-framework"
+version = "3.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7f4bc775c73d9a02cde8bf7b2ec4c9d12743edf609006c7facc23998404cd1d"
+dependencies = [
+ "bitflags",
+ "core-foundation",
+ "core-foundation-sys",
+ "libc",
+ "security-framework-sys",
+]
+
+[[package]]
+name = "security-framework-sys"
+version = "2.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ce2691df843ecc5d231c0b14ece2acc3efb62c0a398c7e1d875f3983ce020e3"
+dependencies = [
+ "core-foundation-sys",
+ "libc",
 ]
 
 [[package]]
@@ -2320,6 +2626,22 @@ name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
+
+[[package]]
+name = "simd_cesu8"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "94f90157bb87cddf702797c5dadfa0be7d266cdf49e22da2fcaa32eff75b2c33"
+dependencies = [
+ "rustc_version",
+ "simdutf8",
+]
+
+[[package]]
+name = "simdutf8"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 
 [[package]]
 name = "slab"
@@ -2577,6 +2899,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "tokio-rustls"
+version = "0.26.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c9cc2678c2cdd569ef8215e2afd7954ada2ae20b4fdd2c5fe6139a3b02d105db"
+dependencies = [
+ "rustls",
+ "tokio",
+]
+
+[[package]]
+name = "try-lock"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
+
+[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2614,6 +2952,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861"
 
 [[package]]
+name = "untrusted"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
+
+[[package]]
 name = "url"
 version = "2.5.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2642,6 +2986,25 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "walkdir"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29790946404f91d9c5d06f9874efddea1dc06c5efe94541a7d6863108e3a5e4b"
+dependencies = [
+ "same-file",
+ "winapi-util",
+]
+
+[[package]]
+name = "want"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ec4cdd0dd910afe868b7ef477227d8d538b46b3075031afee8a9f2acb0a2ed0b"
+dependencies = [
+ "try-lock",
+]
 
 [[package]]
 name = "wasi"
@@ -2721,6 +3084,24 @@ checksum = "5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb"
 dependencies = [
  "js-sys",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "webpki-root-certs"
+version = "1.0.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0d46a5a140e6f7afeccd8eae97eff335163939eac8b929834875168b29b3d267"
+dependencies = [
+ "rustls-pki-types",
+]
+
+[[package]]
+name = "winapi-util"
+version = "0.1.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2828,6 +3209,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7837d08f69c77cf6b07689544538e017c1bfcf57e34b4c0ff58e6c2cd3b37091"
 dependencies = [
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "windows-sys"
+version = "0.52.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
+dependencies = [
+ "windows-targets 0.52.6",
 ]
 
 [[package]]

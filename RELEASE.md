@@ -36,7 +36,7 @@ from crates.io; none is a `git` or `path` dependency.
 | Crate | Pin on `release` |
 |---|---|
 | `gwz-core` | `gwz-core = "=X.Y.Z"`: gwz-py's own version, exactly. Not a git tag, and not main's sibling path |
-| `gwz-connect`, `gwz-connect-testkit`, `gwz-credentials`, `gwz-git-url`, `gwz-pool`, `gwz-process`, `gwz-ssh`; `gwz-git2`, `gwz-libgit2-sys` | main's version requirement for those that main names, without the path into `../gwz-crates` or `../git2-rs` |
+| `gwz-connect`, `gwz-connect-testkit`, `gwz-credentials`, `gwz-git-url`, `gwz-http`, `gwz-pool`, `gwz-process`, `gwz-proxy`, `gwz-ssh`, `gwz-winauth`; `gwz-git2`, `gwz-libgit2-sys` | main's version requirement for those that main names, without the path into `../gwz-crates` or `../git2-rs` |
 | `pyo3` | main's crates.io version requirement, unchanged |
 | gwz-core's own dependencies, among them its internal `gwz-*` crates and `git2` | the versions the published gwz-core X.Y.Z requires |
 
@@ -44,9 +44,8 @@ from crates.io; none is a `git` or `path` dependency.
 `scripts/release.py` and the publish workflow run the same check: it refuses any
 other gwz-core pin, any `git` or `path` dependency, and any locked package but
 gwz-py itself that does not come from crates.io, and it names every native
-dependency pin in the log, with the version the lock resolved. OpenSSL and
-pkg-config are build prerequisites that each CI runner installs; they are not
-pinned here.
+dependency pin in the log, with the version the lock resolved. It needs no
+library of the system to build.
 
 The extension and the gwz-cli it tests against both build gwz-core X.Y.Z from
 crates.io, so both report `revision=unavailable` and the published package's
