@@ -63,7 +63,17 @@ class Session:
     def wait_for_end(self) -> None:
         eventually("the program ends", self._ended)
 
+    def ends_within(self, seconds: float) -> bool:
+        end = time.monotonic() + seconds
+        while not self._ended():
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.01)
+        return True
+
     def _ended(self) -> bool:
+        if self.status is not None:
+            return True
         try:
             self.screen += os.read(self.keyboard, 4096).decode(errors="replace")
         except OSError:
@@ -182,7 +192,11 @@ def test_a_second_ctrl_c_ends_forall_and_not_its_command(
     eventually("the command runs", (workspace / "repos/app/ready").exists)
     session.press_ctrl_c()
     eventually("the command is told", (workspace / "repos/app/told").exists)
-    session.press_ctrl_c()
+    # The program may not have seen the first one yet, and two at once count as one.
+    for _ in range(5):
+        session.press_ctrl_c()
+        if session.ends_within(5):
+            break
     session.assert_died_of_ctrl_c()
     (workspace / "repos/app/stop").touch()
     eventually("the command finishes", (workspace / "repos/app/finished").exists)
@@ -202,15 +216,25 @@ def test_a_gwz_in_the_background_of_a_script_leaves_ctrl_c_to_the_script(
 # The Ctrl-C comes before the call's first program, when there is none to end.
 BETWEEN_PROGRAMS = """
 import os, signal, sys, time
-from gwz import _gwz_core as native, cli
-real = native.call
-def call(method, *rest):
+from gwz import bridge, cli
+class Host:
+    def __init__(self, real):
+        self.real = real
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+    def call(self, method, *rest):
+        interrupt(method, rest)
+        return self.real.call(method, *rest)
+def interrupt(method, rest):
     if method in ("commit", "status"):
         os.kill(os.getpid(), signal.SIGINT)
         while not rest[3].is_cancelled():
             time.sleep(0.01)
-    return real(method, *rest)
-native.call = call
+begin = bridge.NativeCoreBridge.__init__
+def begin_with_host(self, *given, **chosen):
+    begin(self, *given, **chosen)
+    self._opened = Host(self._host)
+bridge.NativeCoreBridge.__init__ = begin_with_host
 sys.exit(cli.main(sys.argv[1:]))
 """
 

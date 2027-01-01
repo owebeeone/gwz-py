@@ -12,7 +12,7 @@ use gwz_core::{Cbor, ResponseEnvelope};
 use pyo3::prelude::*;
 
 use super::Caller;
-use crate::{codec, error, operations, shims};
+use crate::{codec, error, shims};
 
 /// Loads the module whose file is the first argument, and is its core. A Ctrl-C is for the
 /// process that started this one.
@@ -48,7 +48,10 @@ pub(crate) fn call(
         (Some(recorder), _) => Some(recorder.clone()),
         // It has no events, and its result is the response alone.
         (None, RemoteMethod::Tag(_)) => None,
-        (None, _) => Some(operations::begin(&operation_id).map_err(error::model)?),
+        (None, _) => {
+            let records = &caller.programs.owner.records;
+            Some(records.begin(&operation_id).map_err(error::model)?)
+        }
     };
     let events = recorder
         .as_ref()
@@ -83,7 +86,7 @@ fn run(
     operation_id: &str,
     events: &dyn EventSink,
 ) -> ModelResult<Vec<u8>> {
-    let remotes = shims::Remotes::new();
+    let remotes = programs.owner.remotes();
     let (backend, call) = (programs.backend_reaching(&remotes), programs.call());
     let invalid =
         |error: gwz_connect::Failure| ModelError::new(ErrorCode::InvalidRequest, error.to_string());

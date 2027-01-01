@@ -3,6 +3,7 @@ use std::thread;
 
 use pyo3::PyResult;
 
+use super::{Caller, Origin};
 use crate::{codec, error, operations, shims};
 
 pub(crate) fn call(
@@ -10,12 +11,13 @@ pub(crate) fn call(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     let request = decode_request(method, request_message, response_message, request_bytes)?;
-    let start = caller_cwd;
+    let start = caller.cwd;
     let operation_id = shims::operation_id(&request.meta.request_id);
-    let recorder = operations::begin(&operation_id).map_err(error::model)?;
+    let recorder = caller.programs.owner.records.begin(&operation_id);
+    let recorder = recorder.map_err(error::model)?;
     let response = run(request, start, &operation_id, &recorder)?;
     codec::encode_message("encode MergeResponse", || response.to_cbor())
 }
@@ -25,20 +27,19 @@ pub(crate) fn submit(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    origin: Origin,
 ) -> PyResult<Vec<u8>> {
     let request = decode_request(method, request_message, response_message, request_bytes)?;
-    let start = caller_cwd;
     let operation_id = shims::operation_id(&request.meta.request_id);
-    let recorder = operations::begin(&operation_id).map_err(error::model)?;
+    let recorder = origin.work.owner.records.begin(&operation_id);
+    let recorder = recorder.map_err(error::model)?;
     let accepted = accepted_response(&request.meta, &operation_id);
     let accepted_bytes =
         codec::encode_message("encode accepted MergeResponse", || accepted.to_cbor())?;
 
-    let start = start.to_path_buf();
-    let thread_operation_id = operation_id.clone();
     thread::spawn(move || {
-        let _ = run(request, &start, &thread_operation_id, &recorder);
+        let Origin { work: _work, cwd } = origin;
+        let _ = run(request, &cwd, &operation_id, &recorder);
     });
     Ok(accepted_bytes)
 }
