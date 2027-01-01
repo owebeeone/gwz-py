@@ -6,6 +6,7 @@ mod log;
 mod materialize;
 mod merge;
 mod read;
+mod remote;
 
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
@@ -73,7 +74,6 @@ pub(crate) fn call(
     match method {
         "remote_identity"
         | "create_workspace"
-        | "init_from_sources"
         | "add_existing_repo"
         | "create_repo"
         | "repo_sync"
@@ -88,23 +88,28 @@ pub(crate) fn call(
             request_bytes,
             &caller()?,
         ),
-        "materialize" | "clone_workspace" | "clone_repo_member" | "attach_repo_member"
-        | "snapshot" | "tag" | "capture" => materialize::call(
+        "init_from_sources" | "materialize" | "clone_workspace" | "clone_repo_member"
+        | "pull_head" | "pull_snapshot" | "push" | "fetch" | "tag" => remote::call(
             method,
             request_message,
             response_message,
             request_bytes,
             &caller()?,
         ),
-        "commit" | "stage" | "pull_head" | "pull_snapshot" | "push" | "fetch" => {
-            git_mutation::call(
-                method,
-                request_message,
-                response_message,
-                request_bytes,
-                &caller()?,
-            )
-        }
+        "attach_repo_member" | "snapshot" | "capture" => materialize::call(
+            method,
+            request_message,
+            response_message,
+            request_bytes,
+            &caller()?,
+        ),
+        "commit" | "stage" => git_mutation::call(
+            method,
+            request_message,
+            response_message,
+            request_bytes,
+            &caller()?,
+        ),
         "branch" | "stash" => branch_stash::call(
             method,
             request_message,

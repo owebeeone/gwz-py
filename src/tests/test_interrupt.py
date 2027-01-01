@@ -276,7 +276,7 @@ def test_a_client_goes_on_after_a_ctrl_c_ended_one_of_its_calls(
 
 
 @pytest.fixture
-def silent(workspace: Path) -> Iterator[socket.socket]:
+def silent(workspace: Path, core_process: str) -> Iterator[socket.socket]:
     """The remote of the second member, which never answers."""
     with socket.create_server(("127.0.0.1", 0)) as server:
         server.settimeout(LONG)

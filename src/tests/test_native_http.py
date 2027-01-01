@@ -6,6 +6,7 @@ import asyncio
 import base64
 import os
 import subprocess
+import sys
 import threading
 import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -73,7 +74,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 @pytest.fixture
-def server(tmp_path: Path):
+def server(tmp_path: Path, core_process: str):
     handler = type("Here", (Handler,), {"folder": tmp_path / "served"})
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as running:
         running.daemon_threads = True
@@ -103,6 +104,23 @@ def test_a_repository_is_cloned_pulled_and_pushed_over_http(tmp_path: Path, serv
     commit_file(member, "new.txt", "new\n", "new")
     asyncio.run(client.push(targets=["repos/app"]))
     assert git(member, "rev-parse", "HEAD") == git(served, "rev-parse", "HEAD")
+
+
+def test_the_child_is_this_python(
+    tmp_path: Path, server: str, core_process: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One that cannot be started fails the call, and only where there is to be a child."""
+    from gwz.errors import GwzError
+
+    monkeypatch.setattr(sys, "_base_executable", str(tmp_path / "nowhere"))
+    root = tmp_path / "workspace"
+    root.mkdir()
+    client = native_client(root)
+    asyncio.run(client.create_workspace(workspace_id="ws_http"))
+    with pytest.raises(GwzError) as caught:
+        asyncio.run(client.clone_repo_member(f"http://me:wrong@{server}/app.git", "repos/app"))
+    code = {"inside": "SignInRefused", "child": "InternalError"}[core_process]
+    assert getattr(caught.value, "code", None) == code
 
 
 def test_a_refused_sign_in_is_told_as_one(tmp_path: Path, server: str) -> None:

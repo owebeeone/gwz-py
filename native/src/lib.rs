@@ -252,6 +252,20 @@ fn merge_operation_response(py: Python<'_>, operation_id: &str) -> PyResult<Vec<
     })
 }
 
+/// Ends the process as the core of the GWZ that has started it: see `dispatch::remote`.
+#[pyfunction]
+fn serve_core(py: Python<'_>, terminal: bool) {
+    py.detach(|| {
+        let home = gwz_ssh::Settings::from_environment(None).map(|settings| settings.home);
+        let terminal = terminal.then(Default::default);
+        let served = gwz_core::workspace_ops::be_the_core(version(), home, terminal);
+        if let Err(Some(problem)) = &served {
+            eprintln!("gwz core: {problem}");
+        }
+        std::process::exit(served.is_err().into());
+    })
+}
+
 #[pymodule]
 fn _gwz_core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(health, module)?)?;
@@ -263,6 +277,7 @@ fn _gwz_core(module: &Bound<'_, PyModule>) -> PyResult<()> {
         Bound::new(module.py(), Terminal(Default::default()))?,
     )?;
     module.add_function(wrap_pyfunction!(call, module)?)?;
+    module.add_function(wrap_pyfunction!(serve_core, module)?)?;
     module.add_function(wrap_pyfunction!(submit, module)?)?;
     module.add_function(wrap_pyfunction!(subscribe_events, module)?)?;
     module.add_function(wrap_pyfunction!(wait_events, module)?)?;

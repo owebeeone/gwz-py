@@ -49,7 +49,7 @@ class Server:
 
 
 @pytest.fixture
-def remote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def remote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, core_process: str):
     """A server for `tmp_path`, with its key as `~/key`, and the URL of a repository there."""
     if not Path(SSHD).exists():
         pytest.skip(f"{SSHD} is missing")
