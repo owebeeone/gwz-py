@@ -202,15 +202,25 @@ def test_a_gwz_in_the_background_of_a_script_leaves_ctrl_c_to_the_script(
 # The Ctrl-C comes before the call's first program, when there is none to end.
 BETWEEN_PROGRAMS = """
 import os, signal, sys, time
-from gwz import _gwz_core as native, cli
-real = native.call
-def call(method, *rest):
+from gwz import bridge, cli
+class Host:
+    def __init__(self, real):
+        self.real = real
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+    def call(self, method, *rest):
+        interrupt(method, rest)
+        return self.real.call(method, *rest)
+def interrupt(method, rest):
     if method in ("commit", "status"):
         os.kill(os.getpid(), signal.SIGINT)
         while not rest[3].is_cancelled():
             time.sleep(0.01)
-    return real(method, *rest)
-native.call = call
+begin = bridge.NativeCoreBridge.__init__
+def begin_with_host(self, *given, **chosen):
+    begin(self, *given, **chosen)
+    self._host = Host(self._host)
+bridge.NativeCoreBridge.__init__ = begin_with_host
 sys.exit(cli.main(sys.argv[1:]))
 """
 

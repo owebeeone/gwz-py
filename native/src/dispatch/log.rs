@@ -2,14 +2,15 @@
 
 use pyo3::PyResult;
 
-use crate::{codec, error, log_outputs, shims};
+use super::Caller;
+use crate::{codec, error, shims};
 
 pub(crate) fn call(
     method: &str,
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     match method {
         "log" => call_log(
@@ -17,7 +18,7 @@ pub(crate) fn call(
             request_message,
             response_message,
             request_bytes,
-            caller_cwd,
+            caller,
         ),
         other => error::unsupported(other),
     }
@@ -28,7 +29,7 @@ fn call_log(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    caller_cwd: &std::path::Path,
+    caller: &Caller<'_>,
 ) -> PyResult<Vec<u8>> {
     codec::require_request(method, request_message, "LogRequest")?;
     codec::require_response(method, response_message, "LogResponse")?;
@@ -36,9 +37,9 @@ fn call_log(
         gwz_core::LogRequest::from_cbor(cbor)
     })?;
     let request_id = request.meta.request_id.clone();
-    let start = caller_cwd;
+    let start = caller.cwd;
     let response = shims::no_backend(&request_id, |operation_id| {
-        gwz_core::operation::handle_log(start, request, operation_id, log_outputs::registry())
+        gwz_core::operation::handle_log(start, request, operation_id, &caller.programs.owner.logs)
     })?;
     codec::encode_message("encode LogResponse", || response.to_cbor())
 }

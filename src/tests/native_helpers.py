@@ -14,6 +14,11 @@ def native_module():
     return pytest.importorskip("gwz._gwz_core")
 
 
+def native_host():
+    """What a bridge owns, for a test that asks it itself."""
+    return native_module().open_host()
+
+
 def native_client(root: Path) -> Client:
     return Client(root=root, bridge=NativeCoreBridge(native=native_module()))
 

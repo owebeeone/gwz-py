@@ -170,19 +170,41 @@ def _without_progress_interval(policy: OperationPolicy) -> OperationPolicy | Non
 
 
 class Client:
-    """Async Python facade over gwz-core protocol requests."""
+    """Async Python facade over gwz-core protocol requests.
 
-    def __init__(self, root: str | Path | None = None, bridge: CoreBridge | None = None) -> None:
+    A client keeps its connections to servers for its next operations, and the events and
+    results of the last `keep_operations` that have ended; with None, of all. With
+    `keep_connections=False` every operation makes its own connections. `bridge` has its
+    own such choices, and these do not count then.
+
+    `async with`, or `close`, ends what still runs and closes the connections. A client that
+    is used again afterwards begins anew, without what it kept.
+    """
+
+    def __init__(
+        self,
+        root: str | Path | None = None,
+        bridge: CoreBridge | None = None,
+        *,
+        keep_operations: int | None = 100,
+        keep_connections: bool = True,
+    ) -> None:
         self.root = Path(root) if root is not None else None
+        self._given_bridge = bridge
         self._bridge = bridge
+        self._keep_operations = keep_operations
+        self._keep_connections = keep_connections
 
     async def __aenter__(self) -> "Client":
-        if self._bridge is None:
-            self._bridge = NativeCoreBridge()
         return self
 
     async def __aexit__(self, exc_type: object, exc: object, tb: object) -> None:
-        close = getattr(self._bridge, "close", None)
+        await self.close()
+
+    async def close(self) -> None:
+        """End what still runs, as by a cancel, wait for that, and close the connections."""
+        bridge, self._bridge = self._bridge, self._given_bridge
+        close = getattr(bridge, "close", None)
         if close is None:
             return
         result = close()
@@ -192,7 +214,10 @@ class Client:
     @property
     def bridge(self) -> CoreBridge:
         if self._bridge is None:
-            self._bridge = NativeCoreBridge()
+            self._bridge = NativeCoreBridge(
+                keep_operations=self._keep_operations,
+                keep_connections=self._keep_connections,
+            )
         return self._bridge
 
     def meta(

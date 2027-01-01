@@ -74,7 +74,7 @@ def remote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, core_process: str):
     server.close()
 
 
-def test_an_operation_reaches_remotes_over_ssh_and_leaves_no_connection_open(
+def test_operations_reach_remotes_over_ssh_and_share_connections_until_the_end(
     tmp_path: Path, remote, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from gwz.protocol.generated import TransportOptions
@@ -95,7 +95,10 @@ def test_an_operation_reaches_remotes_over_ssh_and_leaves_no_connection_open(
     )
     calls = [row.connection for row in response.response.meta.transport]
     opened = len(server.sessions) - clones
-    assert len(calls) >= 2 and sum(not call.reused for call in calls) == opened >= 1
+    assert len(calls) >= 2 and sum(not call.reused for call in calls) == opened
+    assert any(call.reused for call in calls)
+    assert any(session.poll() is None for session in server.sessions)
+    asyncio.run(client.close())
     assert all(session.wait(timeout=10) is not None for session in server.sessions)
 
     monkeypatch.chdir(root)
@@ -124,3 +127,35 @@ def test_a_server_that_nobody_has_accepted_is_refused_with_what_to_do(tmp_path: 
         asyncio.run(client.clone_repo_member(url, "repos/app"))
     assert f"ssh -T -p {server.port} " in str(caught.value)
     assert getattr(caught.value, "code", None) == "ServerIdentityRefused"
+
+
+@pytest.mark.parametrize("keep", [True, False])
+def test_a_later_operation_uses_a_connection_only_if_it_may(tmp_path: Path, remote, keep: bool) -> None:
+    from gwz import Client
+    from gwz.errors import GwzError
+    from gwz.protocol.generated import TransportOptions
+
+    server, url = remote
+    root = tmp_path / "workspace"
+    root.mkdir()
+    key = TransportOptions(default_identity="~/key", remote_identities=[], url_scheme=None)
+
+    async def main() -> None:
+        async with Client(root=root, keep_connections=keep) as client:
+            await client.create_workspace(workspace_id="ws_ssh")
+            await client.clone_repo_member(url, "repos/one", transport=key)
+            opened = len(server.sessions)
+            await client.fetch(targets=["repos/one"], transport=key)
+            assert (len(server.sessions) == opened) == keep
+            if keep:
+                assert any(session.poll() is None for session in server.sessions)
+            else:
+                assert all(session.wait(timeout=10) is not None for session in server.sessions)
+            # The user no longer trusts the server.
+            (Path(os.environ["HOME"]) / ".ssh" / "known_hosts").write_text("")
+            with pytest.raises(GwzError) as caught:
+                await client.fetch(targets=["repos/one"], transport=key)
+            assert "known_hosts" in str(caught.value.member_errors)  # type: ignore[attr-defined]
+
+    asyncio.run(main())
+    assert all(session.wait(timeout=10) is not None for session in server.sessions)

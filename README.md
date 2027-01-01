@@ -49,6 +49,22 @@ error of each member that failed or was refused; on a `partial` result, the
 other members succeeded
 ([Failed, rejected and partial results](https://owebeeone.github.io/gwz-cli/MachineOutput/#failed-rejected-and-partial-results)).
 
+### A client that lives long
+
+A client owns its connections to servers, its running work, and the events and results of its
+operations. `async with` frees all of it at the end, and so does `await client.close()`: what still runs is
+cancelled and waited for, and the connections are closed.
+
+- **Connections** are used again by the client's later calls, and closed after a minute without use.
+  Over SSH a later call first checks that `known_hosts` still lists the server, and has your key sign
+  once more, so a key that asks for a touch asks for each call. Over HTTPS each call asks the credential
+  helper anew. After ten minutes a call makes new connections in any case, and reads the trusted
+  certificates again; `close` does that at once. With `Client(keep_connections=False)` every call makes its own.
+- **The environment**, such as `https_proxy` and `SSH_AUTH_SOCK`, is read at the start of each call.
+- **Records**: the events and results of the last 100 operations that have ended can be asked for.
+  `Client(keep_operations=10)` keeps fewer, and `None` keeps all. Keep at least as many as run at once.
+- **The end of Python** does not wait for a call. What still runs is cancelled, and has one second to end.
+
 ## Python CLI
 
 ```sh
@@ -180,8 +196,7 @@ Status: alpha.
 CI validates macOS, Linux, and Windows. Source builds require Rust 1.95 or newer
 and a C compiler when a wheel is not available. HTTPS and SSH are
 built in; which SSH keys and servers are accepted is in the
-[SSH guide](https://owebeeone.github.io/gwz-cli/commands/auth/). An operation's
-connections are closed when it ends, however long the Python process goes on.
+[SSH guide](https://owebeeone.github.io/gwz-cli/commands/auth/).
 
 If `gwz._gwz_core` is missing in a development checkout, run
 `python -m maturin develop` from this directory.

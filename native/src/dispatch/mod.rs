@@ -10,10 +10,12 @@ mod remote;
 
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::thread;
 
 use pyo3::PyResult;
 
+use crate::host::Work;
 use crate::{codec, error, operations, shims};
 
 /// Where a request was made from and, when `submit` accepted it, the record
@@ -24,10 +26,11 @@ pub(crate) struct Caller<'a> {
     pub(crate) programs: &'a shims::Programs,
 }
 
-/// Where a submitted request was made from, and what ends it.
+/// Where a submitted request was made from, and its place among its owner's work, which
+/// it keeps until the end.
 struct Origin {
+    work: Work,
     cwd: PathBuf,
-    cancel: gwz_core::git::Cancel,
 }
 
 /// The caller's directory for a request, taken only from its metadata, never
@@ -122,21 +125,21 @@ pub(crate) fn call(
             request_message,
             response_message,
             request_bytes,
-            caller()?.cwd,
+            &caller()?,
         ),
         "diff" => diff::call(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller()?.cwd,
+            &caller()?,
         ),
         "log" => log::call(
             method,
             request_message,
             response_message,
             request_bytes,
-            caller()?.cwd,
+            &caller()?,
         ),
         "clone_local_workspace" | "local_family" => local_family::call(
             method,
@@ -154,9 +157,9 @@ pub(crate) fn submit(
     request_message: &str,
     response_message: &str,
     request_bytes: &[u8],
-    cancel: gwz_core::git::Cancel,
+    work: Work,
 ) -> PyResult<Vec<u8>> {
-    let origin = || request_directory(request_bytes).map(|cwd| Origin { cwd, cancel });
+    let origin = || request_directory(request_bytes).map(|cwd| Origin { work, cwd });
     match method {
         "init_from_sources" => submit_init_from_sources(
             method,
@@ -219,7 +222,7 @@ pub(crate) fn submit(
             request_message,
             response_message,
             request_bytes,
-            &request_directory(request_bytes)?,
+            origin()?,
         ),
         "clone_local_workspace" => local_family::submit(
             method,
@@ -447,7 +450,8 @@ fn submit_accepted(
     let operation_id = shims::operation_id(&meta.request_id);
     // Refused before any effect while another operation with this request
     // ID is live.
-    let recorder = operations::begin(&operation_id).map_err(error::model)?;
+    let recorder = origin.work.owner.records.begin(&operation_id);
+    let recorder = recorder.map_err(error::model)?;
     let envelope = gwz_core::ResponseEnvelope {
         meta: gwz_core::ResponseMeta {
             transport: None,
@@ -494,12 +498,14 @@ fn spawn_call(
     let request_bytes = request_bytes.to_vec();
     thread::spawn(move || {
         // The handler reports to the record this submit began.
+        let Origin { work, cwd } = origin;
         let programs = shims::Programs {
-            cancel: origin.cancel,
+            owner: Arc::clone(&work.owner),
+            cancel: work.cancel.clone(),
             terminal: None,
         };
         let caller = Caller {
-            cwd: &origin.cwd,
+            cwd: &cwd,
             submitted: Some(&recorder),
             programs: &programs,
         };

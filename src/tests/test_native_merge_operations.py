@@ -30,7 +30,7 @@ from native_helpers import (
     create_workspace_with_member,
     git,
     native_client,
-    native_module,
+    native_host,
 )
 
 
@@ -204,7 +204,7 @@ participants: {}
 def test_submitted_merge_retains_response_before_completion_is_visible(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    native = native_module()
+    native = native_host()
     client = native_client(tmp_path)
     # Establish a real workspace without depending on the submitted merge path.
     asyncio.run(client.create_workspace(workspace_id="ws_merge_submit"))
@@ -243,7 +243,7 @@ def test_invalid_attribution_failure_has_one_lifecycle_and_original_error(
     tmp_path: Path,
     submitted: bool,
 ) -> None:
-    native = native_module()
+    native = native_host()
     client = native_client(tmp_path)
     asyncio.run(client.create_workspace(workspace_id=f"ws_invalid_attribution_{submitted}"))
     request = merge_request(
@@ -287,7 +287,7 @@ def test_open_operation_failure_completes_after_one_lifecycle_without_mutation(
     dry_run: bool,
     state: str,
 ) -> None:
-    native = native_module()
+    native = native_host()
     client = native_client(tmp_path)
     asyncio.run(
         client.create_workspace(
@@ -341,7 +341,7 @@ def test_pre_014_open_record_is_a_third_occupancy(
     sentence is the charter's, exactly, with no merge id and with the open-v1
     remedy suppressed.
     """
-    native = native_module()
+    native = native_host()
     client = native_client(tmp_path)
     asyncio.run(
         client.create_workspace(workspace_id=f"ws_pre014_{submitted}_{dry_run}")
@@ -410,7 +410,7 @@ def test_backend_and_store_failures_complete_with_structured_errors_without_muta
     message_fragment: str,
     submitted: bool,
 ) -> None:
-    native = native_module()
+    native = native_host()
     request_id = f"req_native_{failure_kind}_failure_{submitted}"
     if failure_kind == "backend":
         create_workspace_with_member(tmp_path)
@@ -460,7 +460,7 @@ def test_submitted_failure_wakes_multiple_event_and_result_waiters(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    native = native_module()
+    native = native_host()
     client = native_client(tmp_path)
     asyncio.run(client.create_workspace(workspace_id="ws_merge_waiters"))
     request = merge_request(tmp_path, "req_merge_waiters", MergeOp.status)
@@ -530,7 +530,7 @@ def test_closing_one_event_iterator_does_not_own_submitted_merge(
 def test_failed_merge_completes_once_with_the_original_structured_error(
     tmp_path: Path, submitted: bool
 ) -> None:
-    native = native_module()
+    native = native_host()
     client = native_client(tmp_path)
     asyncio.run(client.create_workspace(workspace_id=f"ws_merge_failure_{submitted}"))
     request = merge_request(tmp_path, f"req_invalid_{submitted}", MergeOp.start)
@@ -563,7 +563,7 @@ def test_failed_merge_completes_once_with_the_original_structured_error(
 def test_a_merge_whose_request_id_matches_a_live_merge_is_refused_without_touching_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    native = native_module()
+    native = native_host()
     client = native_client(tmp_path)
     asyncio.run(client.create_workspace(workspace_id="ws_merge_duplicate"))
     monkeypatch.setenv("GWZ_PY_TEST_EVENT_DELAY_MS", "2000")
@@ -591,7 +591,7 @@ def test_a_merge_whose_request_id_matches_a_live_merge_is_refused_without_touchi
 def test_a_merge_that_reuses_an_ended_merges_request_id_gets_a_fresh_record(
     tmp_path: Path,
 ) -> None:
-    native = native_module()
+    native = native_host()
     client = native_client(tmp_path)
     asyncio.run(client.create_workspace(workspace_id="ws_merge_reuse"))
     request = merge_request(tmp_path, "req_reuse", MergeOp.status)
@@ -612,7 +612,7 @@ def test_a_merge_that_reuses_an_ended_merges_request_id_gets_a_fresh_record(
 
 
 def test_submitted_preflight_failure_retains_member_context(tmp_path: Path) -> None:
-    native = native_module()
+    native = native_host()
     client = native_client(tmp_path)
     asyncio.run(client.create_workspace(workspace_id="ws_merge_member_failure"))
     asyncio.run(client.create_repo("repos/app", member_id="mem_app", source_id="src_app"))

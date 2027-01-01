@@ -1,5 +1,5 @@
-use std::collections::HashMap;
-use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -8,82 +8,92 @@ use pyo3::PyResult;
 
 use crate::error;
 
-static STORE: OnceLock<OperationStore> = OnceLock::new();
-
-/// Begins the record of the operation ID that a request ID names. A request
-/// ID is unique among live operations: one that matches a live operation's is
-/// refused with `InvalidRequest` before any effect, and one that matches an
-/// ended operation's replaces the ended record with a fresh one.
-pub(crate) fn begin(operation_id: &str) -> ModelResult<OperationRecorder> {
-    store().begin(operation_id)
-}
-
-pub(crate) fn events(operation_id: &str) -> PyResult<Vec<gwz_core::OperationEvent>> {
-    store().events(operation_id)
-}
-
-pub(crate) fn wait_events(
-    operation_id: &str,
-    after_sequence: i64,
-    timeout: Duration,
-) -> PyResult<(Vec<gwz_core::OperationEvent>, bool)> {
-    store().wait_events(operation_id, after_sequence, timeout)
-}
-
-pub(crate) fn result(operation_id: &str) -> PyResult<gwz_core::OperationResult> {
-    store().result(operation_id)
-}
-
-pub(crate) fn try_result(operation_id: &str) -> PyResult<Option<gwz_core::OperationResult>> {
-    store().try_result(operation_id)
-}
-
-pub(crate) fn merge_response(operation_id: &str) -> PyResult<gwz_core::MergeResponse> {
-    store().merge_response(operation_id)
-}
-
-fn store() -> &'static OperationStore {
-    STORE.get_or_init(OperationStore::default)
+/// The records of one client's operations: all that run, and the last that have ended.
+#[derive(Default)]
+pub(crate) struct OperationStore {
+    /// How many that have ended are kept; all without a number.
+    keep: Option<usize>,
+    records: Mutex<Records>,
 }
 
 #[derive(Default)]
-struct OperationStore {
-    records: Mutex<HashMap<String, Arc<OperationRecord>>>,
+struct Records {
+    by_id: HashMap<String, Arc<OperationRecord>>,
+    /// Those of them that have ended, the oldest first.
+    ended: VecDeque<(String, Arc<OperationRecord>)>,
 }
 
 impl OperationStore {
-    fn begin(&self, operation_id: &str) -> ModelResult<OperationRecorder> {
+    pub(crate) fn new(keep: Option<usize>) -> Arc<Self> {
+        Arc::new(Self {
+            keep,
+            ..Self::default()
+        })
+    }
+
+    /// Begins the record of the operation ID that a request ID names. A request
+    /// ID is unique among live operations: one that matches a live operation's is
+    /// refused with `InvalidRequest` before any effect, and one that matches an
+    /// ended operation's replaces the ended record with a fresh one.
+    pub(crate) fn begin(self: &Arc<Self>, operation_id: &str) -> ModelResult<OperationRecorder> {
         let mut records = self.records.lock().expect("operation store poisoned");
-        if records
-            .get(operation_id)
-            .is_some_and(|record| record.is_live())
-        {
-            return Err(ModelError::new(
-                ErrorCode::InvalidRequest,
-                format!(
-                    "operation {operation_id} is still running: a request_id must not match a live operation's"
-                ),
-            ));
+        if let Some(before) = records.by_id.get(operation_id).cloned() {
+            if before.is_live() {
+                return Err(ModelError::new(
+                    ErrorCode::InvalidRequest,
+                    format!(
+                        "operation {operation_id} is still running: a request_id must not match a live operation's"
+                    ),
+                ));
+            }
+            records
+                .ended
+                .retain(|(_, ended)| !Arc::ptr_eq(ended, &before));
         }
         let record = Arc::new(OperationRecord::new());
-        records.insert(operation_id.to_owned(), Arc::clone(&record));
-        Ok(OperationRecorder::new(operation_id, record))
+        let added = Arc::clone(&record);
+        records.by_id.insert(operation_id.to_owned(), added);
+        Ok(OperationRecorder::new(operation_id, record, self))
+    }
+
+    /// Forgets the oldest if there are too many. It runs from a drop, and so takes a
+    /// poisoned lock.
+    fn has_ended(&self, operation_id: &str, record: &Arc<OperationRecord>) {
+        let mut records = self.records.lock().unwrap_or_else(PoisonError::into_inner);
+        // Another may have begun with its ID since it had its outcome.
+        let its_own = records.by_id.get(operation_id);
+        if !its_own.is_some_and(|found| Arc::ptr_eq(found, record)) {
+            return;
+        }
+        let ended = (operation_id.to_owned(), Arc::clone(record));
+        records.ended.push_back(ended);
+        while self.keep.is_some_and(|keep| records.ended.len() > keep) {
+            if let Some((oldest, _)) = records.ended.pop_front() {
+                records.by_id.remove(&oldest);
+            }
+        }
     }
 
     fn record(&self, operation_id: &str) -> PyResult<Arc<OperationRecord>> {
         self.records
             .lock()
             .expect("operation store poisoned")
+            .by_id
             .get(operation_id)
             .cloned()
-            .ok_or_else(|| error::runtime(format!("operation {operation_id} not found")))
+            .ok_or_else(|| {
+                let kept = self.keep.map_or_else(String::new, |keep| {
+                    format!(" (of those that have ended, the last {keep} are kept)")
+                });
+                error::runtime(format!("operation {operation_id} not found{kept}"))
+            })
     }
 
-    fn events(&self, operation_id: &str) -> PyResult<Vec<gwz_core::OperationEvent>> {
+    pub(crate) fn events(&self, operation_id: &str) -> PyResult<Vec<gwz_core::OperationEvent>> {
         Ok(self.record(operation_id)?.events())
     }
 
-    fn wait_events(
+    pub(crate) fn wait_events(
         &self,
         operation_id: &str,
         after_sequence: i64,
@@ -94,17 +104,20 @@ impl OperationStore {
             .wait_events(after_sequence, timeout))
     }
 
-    fn result(&self, operation_id: &str) -> PyResult<gwz_core::OperationResult> {
+    pub(crate) fn result(&self, operation_id: &str) -> PyResult<gwz_core::OperationResult> {
         self.record(operation_id)?.result()
     }
 
-    fn try_result(&self, operation_id: &str) -> PyResult<Option<gwz_core::OperationResult>> {
+    pub(crate) fn try_result(
+        &self,
+        operation_id: &str,
+    ) -> PyResult<Option<gwz_core::OperationResult>> {
         self.record(operation_id)?
             .try_result()
             .map_err(error::model)
     }
 
-    fn merge_response(&self, operation_id: &str) -> PyResult<gwz_core::MergeResponse> {
+    pub(crate) fn merge_response(&self, operation_id: &str) -> PyResult<gwz_core::MergeResponse> {
         self.record(operation_id)?.merge_response(operation_id)
     }
 }
@@ -379,22 +392,31 @@ pub(crate) struct OperationRecorder {
     _writer: Arc<Writer>,
 }
 
-struct Writer(Arc<OperationRecord>);
+struct Writer {
+    operation_id: String,
+    record: Arc<OperationRecord>,
+    store: Arc<OperationStore>,
+}
 
 impl Drop for Writer {
     fn drop(&mut self) {
-        self.0.refuse(ModelError::new(
+        self.record.refuse(ModelError::new(
             ErrorCode::InternalError,
             "the operation ended without recording its outcome",
         ));
+        self.store.has_ended(&self.operation_id, &self.record);
     }
 }
 
 impl OperationRecorder {
-    fn new(operation_id: &str, record: Arc<OperationRecord>) -> Self {
+    fn new(operation_id: &str, record: Arc<OperationRecord>, store: &Arc<OperationStore>) -> Self {
         Self {
             operation_id: operation_id.to_owned(),
-            _writer: Arc::new(Writer(Arc::clone(&record))),
+            _writer: Arc::new(Writer {
+                operation_id: operation_id.to_owned(),
+                record: Arc::clone(&record),
+                store: Arc::clone(store),
+            }),
             record,
         }
     }
@@ -529,7 +551,7 @@ mod tests {
 
     #[test]
     fn a_live_request_id_is_refused_and_an_ended_one_begins_afresh() {
-        let store = OperationStore::default();
+        let store = OperationStore::new(None);
         let first = store.begin("op_req").unwrap();
         let refused = store.begin("op_req").err().expect("a live ID is refused");
         assert_eq!(refused.code, ErrorCode::InvalidRequest);
@@ -543,8 +565,38 @@ mod tests {
     }
 
     #[test]
+    fn the_last_that_ended_are_kept_and_all_that_run() {
+        let store = OperationStore::new(Some(100));
+        let running = store.begin("op_running").unwrap();
+        for number in 0..1000 {
+            // Every second one is the same.
+            let id = match number % 2 {
+                0 => "op_same".to_owned(),
+                _ => format!("op_{number}"),
+            };
+            finish_failed(&store.begin(&id).unwrap(), &number.to_string());
+        }
+        let records = store.records.lock().unwrap();
+        assert_eq!((records.by_id.len(), records.ended.len()), (101, 100));
+        drop(records);
+        let message = |id| store.result(id).unwrap().errors[0].message.clone();
+        assert_eq!(
+            (message("op_same"), message("op_803")),
+            ("998".into(), "803".into())
+        );
+        assert!(store.events("op_running").is_ok());
+        drop(running);
+
+        let none = OperationStore::new(Some(0));
+        let recorder = none.begin("op_none").unwrap();
+        finish_failed(&recorder, "none");
+        drop(recorder);
+        assert!(none.records.lock().unwrap().by_id.is_empty());
+    }
+
+    #[test]
     fn a_record_left_without_an_outcome_ends_with_its_last_recorder() {
-        let store = OperationStore::default();
+        let store = OperationStore::new(None);
         let recorder = store.begin("op_left").unwrap();
         let copy = recorder.clone();
         drop(recorder);

@@ -25,7 +25,7 @@ CHILD = textwrap.dedent(
     import sys
     from pathlib import Path
 
-    import gwz._gwz_core as native
+    from gwz import _gwz_core
     from gwz.client_helpers import sources
     from gwz.protocol.codec import decode_message, encode_message
     from gwz.protocol.generated import (
@@ -53,6 +53,7 @@ CHILD = textwrap.dedent(
         target=None,
         workspace_id=None,
     )
+    native = _gwz_core.open_host()
     accepted = native.submit(
         "init_from_sources",
         "InitFromSourcesRequest",
