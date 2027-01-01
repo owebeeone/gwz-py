@@ -74,6 +74,18 @@ struct Terminal(gwz_core::git::SharedTerminal);
 struct Host {
     owner: Arc<host::Owner>,
     terminal: gwz_core::git::SharedTerminal,
+    /// The process that opened it.
+    process: u32,
+}
+
+/// A child after a `fork` has the connections of its parent, but none of its threads: to
+/// close them there would disturb the parent's or wait for a thread that is not there.
+impl Drop for Host {
+    fn drop(&mut self) {
+        if self.process != std::process::id() {
+            std::mem::forget(Arc::clone(&self.owner));
+        }
+    }
 }
 
 /// A `Host` that keeps the records of the last `keep_operations` that have ended, or of
@@ -89,6 +101,7 @@ fn open_host(
     Ok(Host {
         owner: host::Owner::new(keep_operations, keep_connections),
         terminal: terminal.cast::<Terminal>()?.get().0.clone(),
+        process: std::process::id(),
     })
 }
 
@@ -101,15 +114,11 @@ impl Host {
         py.detach(|| self.owner.close(timeout_ms.map(Duration::from_millis)))
     }
 
-    /// Whether no call and no submitted operation runs.
-    fn rests(&self) -> bool {
-        self.owner.rests()
-    }
-
-    /// For a child after a `fork`, which has the connections of its parent and none of its
-    /// threads: nothing of this is used, closed or freed any more.
-    fn leave(&self) {
-        std::mem::forget(Arc::clone(&self.owner));
+    /// Waits until no call and no submitted operation runs, for `timeout_ms` at most if
+    /// given. Returns whether it is so.
+    #[pyo3(signature = (timeout_ms=None))]
+    fn rests(&self, py: Python<'_>, timeout_ms: Option<u64>) -> bool {
+        py.detach(|| self.owner.rests(timeout_ms.map(Duration::from_millis)))
     }
 
     /// With `may_ask`, the call's programs may use the terminal.

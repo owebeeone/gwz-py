@@ -8,6 +8,7 @@ import json
 import os
 import socket
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -15,6 +16,7 @@ import pytest
 
 from gwz import cli
 from native_helpers import create_git_repo, git, native_client
+from test_native_host import FORK
 
 SSHD = "/usr/sbin/sshd"
 
@@ -159,3 +161,22 @@ def test_a_later_operation_uses_a_connection_only_if_it_may(tmp_path: Path, remo
 
     asyncio.run(main())
     assert all(session.wait(timeout=10) is not None for session in server.sessions)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no fork")
+def test_a_child_after_a_fork_leaves_the_connections_of_its_parent_alone(tmp_path: Path, remote) -> None:
+    from gwz.protocol.generated import TransportOptions
+
+    server, url = remote
+    root = tmp_path / "workspace"
+    root.mkdir()
+    key = TransportOptions(default_identity="~/key", remote_identities=[], url_scheme=None)
+    client = native_client(root)
+    asyncio.run(client.create_workspace(workspace_id="ws_ssh"))
+    asyncio.run(client.clone_repo_member(url, "repos/one", transport=key))
+    before = len(server.sessions)
+    program = [sys.executable, "-W", "ignore", "-c", FORK, str(root), "~/key"]
+    ended = subprocess.run(program, capture_output=True, text=True, timeout=120)
+    assert (ended.returncode, ended.stderr) == (0, "")
+    # One of the parent, and one of the child that used the client.
+    assert len(server.sessions) - before == 2

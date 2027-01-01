@@ -1086,6 +1086,7 @@ version = "0.0.0"
 dependencies = [
  "gwz-connect",
  "gwz-core",
+ "gwz-git-url",
  "gwz-http",
  "gwz-ssh",
  "pyo3",

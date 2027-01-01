@@ -1,15 +1,17 @@
 //! What one client owns: its connections, its running work, its records and its outputs.
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use gwz_connect::{Connector, Several};
+use gwz_connect::{CallContext, Choice, Connector, Exchange, Failure, Service, Several, Shape};
 use gwz_core::git::Cancel;
 use gwz_core::model::{ErrorCode, ModelError, ModelResult};
 use gwz_core::{diff::DiffLogRegistry, operation::CommitLogOutputRegistry};
+use gwz_git_url::Address;
 use gwz_http::Http;
 use gwz_ssh::Ssh;
 
@@ -20,7 +22,7 @@ use crate::shims::{self, Remotes};
 /// trusted certificates, is as old as this at most.
 const FRESH: Duration = Duration::from_secs(600);
 
-/// How long connections are kept while nothing runs.
+/// How long connections are kept after the last operation that used one.
 const IDLE: Duration = Duration::from_secs(60);
 
 pub(crate) struct Owner {
@@ -43,8 +45,6 @@ pub(crate) struct Owner {
 struct Running {
     closed: bool,
     begun: u64,
-    /// When the last one ended.
-    rests: Option<Instant>,
     /// What ends each call and each submitted operation, by the number it began with.
     cancels: HashMap<u64, Cancel>,
 }
@@ -71,6 +71,43 @@ struct Connectors {
     settings: (gwz_http::Settings, Option<gwz_ssh::Settings>),
     http: Http,
     ssh: Option<Ssh>,
+    used: Arc<Used>,
+}
+
+/// When an operation that has reached a server let go of the connectors. As many others
+/// own this as there are operations that have them.
+struct Used(Mutex<Instant>);
+
+/// The connectors, for one operation.
+struct Lent {
+    connectors: Several,
+    reached: AtomicBool,
+    used: Arc<Used>,
+}
+
+impl Connector for Lent {
+    fn shape(&self, address: &Address) -> Option<Shape> {
+        self.connectors.shape(address)
+    }
+
+    fn open(
+        &self,
+        context: &CallContext,
+        address: &Address,
+        service: Service,
+        choice: &Choice,
+    ) -> Result<Box<dyn Exchange>, Failure> {
+        self.reached.store(true, Ordering::Relaxed);
+        self.connectors.open(context, address, service, choice)
+    }
+}
+
+impl Drop for Lent {
+    fn drop(&mut self) {
+        if *self.reached.get_mut() {
+            *self.used.0.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+        }
+    }
 }
 
 impl Connectors {
@@ -84,6 +121,16 @@ impl Connectors {
             settings,
             http: http.ruled_by(move || gwz_core::git::sign_in_rules(home.as_deref())),
             ssh: ssh.map(Ssh::new),
+            used: Arc::new(Used(Mutex::new(Instant::now()))),
+        }
+    }
+
+    /// For how long no operation has used them.
+    fn rested(&self) -> Duration {
+        let used = self.used.0.lock().unwrap_or_else(PoisonError::into_inner);
+        match Arc::strong_count(&self.used) {
+            1 => used.elapsed(),
+            _ => Duration::ZERO,
         }
     }
 
@@ -93,7 +140,11 @@ impl Connectors {
             connectors.push(Arc::new(ssh.for_operation()));
         }
         Remotes {
-            connector: Arc::new(Several(connectors)),
+            connector: Arc::new(Lent {
+                connectors: Several(connectors),
+                reached: AtomicBool::new(false),
+                used: Arc::clone(&self.used),
+            }),
             home: self.settings.1.as_ref().map(|ssh| ssh.home.clone()),
         }
     }
@@ -169,6 +220,12 @@ impl Owner {
         }
         let connectors = self.connectors().take();
         drop(connectors);
+        self.rests(most.map(|most| most.saturating_sub(began.elapsed())))
+    }
+
+    /// Waits until nothing runs, for `most` if that is given. Returns whether it is so.
+    pub(crate) fn rests(&self, most: Option<Duration>) -> bool {
+        let began = Instant::now();
         let mut running = self.running();
         while !running.cancels.is_empty() {
             let left = most.map(|most| most.saturating_sub(began.elapsed()));
@@ -180,11 +237,6 @@ impl Owner {
             running = woken.unwrap_or_else(PoisonError::into_inner).0;
         }
         true
-    }
-
-    /// Whether nothing runs.
-    pub(crate) fn rests(&self) -> bool {
-        self.running().cancels.is_empty()
     }
 
     /// What reaches remotes, for one operation. It reads the environment anew.
@@ -216,7 +268,7 @@ impl Owner {
     }
 
     /// Has a thread let go of the connectors that are about to be kept, once nothing has
-    /// run for a while. It ends when what this returns is dropped. Without the thread
+    /// used them for a while. It ends when what this returns is dropped. Without the thread
     /// they stay until the next operation.
     fn closes_when_idle(self: &Arc<Self>) -> Option<Sender<()>> {
         let (held, gone) = mpsc::channel();
@@ -237,17 +289,14 @@ impl Owner {
         named.spawn(wait).ok().map(|_| held)
     }
 
-    /// Lets go of the connectors if nothing has run for long enough. Returns how long it
-    /// is until then.
+    /// Lets go of the connectors if nothing has used them for long enough. Returns how
+    /// long it is until then.
     fn rest_of_idle(&self) -> Duration {
         let mut kept = self.connectors();
-        let running = self.running();
-        let ended = running.rests.filter(|_| running.cancels.is_empty());
-        let rested = ended.map_or(Duration::ZERO, |ended| ended.elapsed());
+        let rested = kept.as_ref().map_or(self.idle, Connectors::rested);
         if rested < self.idle {
             return self.idle - rested;
         }
-        drop(running);
         let old = kept.take();
         drop(kept);
         drop(old);
@@ -276,7 +325,6 @@ impl Drop for Work {
     fn drop(&mut self) {
         let mut running = self.owner.running();
         running.cancels.remove(&self.number);
-        running.rests = Some(Instant::now());
         drop(running);
         self.owner.ended.notify_all();
     }
@@ -326,23 +374,53 @@ mod tests {
 
     #[test]
     fn connections_are_closed_when_nothing_has_run_for_a_while() {
-        let owner = Owner::with_idle(None, true, Duration::from_millis(50));
-        let work = owner.begin(Cancel::new()).unwrap();
+        let owner = Owner::with_idle(None, true, Duration::from_millis(300));
+        let closed = |within: Duration| {
+            let end = Instant::now() + within;
+            while owner.connectors().is_some() && Instant::now() < end {
+                thread::sleep(Duration::from_millis(5));
+            }
+            owner.connectors().is_none()
+        };
+        let remotes = owner.remotes();
+        assert!(!closed(Duration::from_secs(1)), "closed under an operation");
+        // It has reached nothing, and so they are as old as they were.
+        drop(remotes);
+        assert!(closed(Duration::from_secs(40)));
+
+        // Those of the next one again. What reaches no server does not keep them.
         owner.remotes();
-        thread::sleep(Duration::from_millis(300));
-        assert!(owner.connectors().is_some(), "closed under an operation");
-        drop(work);
         let end = Instant::now() + Duration::from_secs(40);
-        while owner.connectors().is_some() {
-            assert!(Instant::now() < end);
-            thread::sleep(Duration::from_millis(5));
+        while !closed(Duration::from_millis(20)) {
+            assert!(Instant::now() < end, "kept by work that reaches no server");
+            drop(owner.begin(Cancel::new()).unwrap());
+            drop(owner.connectors().as_ref().map(Connectors::for_operation));
         }
-        // And those of the next operation again.
-        drop(owner.begin(Cancel::new()).unwrap());
-        owner.remotes();
-        while owner.connectors().is_some() {
-            assert!(Instant::now() < end);
-            thread::sleep(Duration::from_millis(5));
+    }
+
+    #[test]
+    fn an_operation_that_reaches_a_server_begins_the_wait_anew() {
+        let owner = Owner::with_idle(None, true, Duration::from_secs(600));
+        let rested = || owner.connectors().as_ref().map(Connectors::rested);
+        for reaches in [false, true] {
+            let remotes = owner.remotes();
+            assert_eq!(rested(), Some(Duration::ZERO));
+            thread::sleep(Duration::from_millis(50));
+            if reaches {
+                // Nobody listens there.
+                let to =
+                    gwz_git_url::parse("https://127.0.0.1:1/r", gwz_git_url::Platform::native());
+                let context = CallContext::new(Cancel::new(), None);
+                let choice = Choice::default();
+                let connector = &remotes.connector;
+                let opened = connector.open(&context, &to, Service::UploadPackList, &choice);
+                assert!(opened.is_err());
+            }
+            let before = Instant::now();
+            drop(remotes);
+            let rested = rested().unwrap();
+            let anew = rested <= before.elapsed();
+            assert_eq!(anew, reaches, "{rested:?}");
         }
     }
 

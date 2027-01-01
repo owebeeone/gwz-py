@@ -55,7 +55,8 @@ A client owns its connections to servers, its running work, and the events and r
 operations. `async with` frees all of it at the end, and so does `await client.close()`: what still runs is
 cancelled and waited for, and the connections are closed.
 
-- **Connections** are used again by the client's later calls, and closed when nothing has run for a minute.
+- **Connections** are used again by the client's later calls, and closed a minute after the last call that used
+  one.
   Over SSH a later call first checks that `known_hosts` still lists the server, and has your key sign
   once more, so a key that asks for a touch asks once for each call. If your agent would offer a new key first
   now, or the server wanted two keys, the call signs in anew. Over HTTPS each call asks the credential helper anew. After ten minutes a call makes new connections in any case, and reads the trusted
@@ -66,8 +67,12 @@ cancelled and waited for, and the connections are closed.
   The same number of outputs of `diff` and of `log` is kept.
 - **The end of Python** cancels what still runs and waits for it. What waits for a server ends at once. What
   changes files in a working tree is finished first, so that no half of it stays behind.
-- **Many calls at once** take turns on at most 32 threads of the client.
+- **Many calls at once** take turns on at most 32 threads of the client. So use one client for them: a
+  function such as `gwz.status()` makes a client for itself each time, and hundreds of those at once can run
+  out of files that the system lets a program open.
 - **A `fork`**, as `multiprocessing` can do it: in the child, the client begins anew with connections of its own.
+  On macOS, start a child that uses HTTPS with `spawn` instead: the system's own check of certificates may not
+  work there after a `fork`.
 - **A bridge that you give** to a client with `bridge=` is yours to close.
 
 ## Python CLI

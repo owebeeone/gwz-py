@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import atexit
+import contextlib
 import contextvars
 import os
 import signal
@@ -260,8 +261,16 @@ def _at_end(host: Any, process: int) -> None:
 def _forgotten(host: Any, process: int, at_end: Callable[[], None]) -> None:
     """The bridge of `host` is gone. An operation that it has submitted may still run."""
     rests = getattr(host, "rests", None)
-    if process != os.getpid() or rests is None or rests():
+    if process != os.getpid() or rests is None or rests(0):
         atexit.unregister(at_end)
+        return
+
+    def wait() -> None:
+        rests()
+        atexit.unregister(at_end)
+
+    with contextlib.suppress(RuntimeError):  # Python ends, or has no thread for this.
+        _start(wait)
 
 
 def _terminal_is_ours() -> bool:
@@ -279,8 +288,8 @@ class NativeCoreBridge:
     events and results: the last ones, or all with None. It should not be less than how many
     run at once, or one can be forgotten before its result is read. As many outputs of `diff`
     and `log` are kept. `keep_connections` is whether an operation may use the connections of
-    an earlier one. It signs in again over them, and they are closed when nothing has run for
-    a minute.
+    an earlier one. It signs in again over them, and they are closed a minute after the last
+    operation that used one.
 
     After a `fork`, the child begins anew, without what its parent has kept.
     """
@@ -308,27 +317,29 @@ class NativeCoreBridge:
         self._open_host: Callable[[], Any] = (
             partial(open_host, keep_operations, keep_connections) if open_host else lambda: native
         )
-        self._begin()
         self._make_cancel = getattr(native, "Cancel", None)
+        self._beginning = threading.Lock()
+        self._begin()
 
     def _begin(self) -> None:
-        self._process = os.getpid()
+        process = os.getpid()
         self._opened = host = self._open_host()
         # The `Cancel` of each running call, by itself, and of each submitted
         # operation that is not known to have ended nor cancelled, by its ID.
         self._running: dict[Any, Any] = {}
         self._calls = _Calls(_MOST_CALLS)
-        at_end = partial(_at_end, host, self._process)
+        at_end = partial(_at_end, host, process)
         atexit.register(at_end)
-        weakref.finalize(self, _forgotten, host, self._process, at_end).atexit = False
+        weakref.finalize(self, _forgotten, host, process, at_end).atexit = False
+        # Last, for another thread goes by it.
+        self._process = process
 
     @property
     def _host(self) -> Any:
         if self._process != os.getpid():
-            leave = getattr(self._opened, "leave", None)
-            if leave is not None:
-                leave()
-            self._begin()
+            with self._beginning:
+                if self._process != os.getpid():
+                    self._begin()
         return self._opened
 
     async def close(self) -> None:

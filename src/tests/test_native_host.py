@@ -227,6 +227,21 @@ def test_a_given_bridge_is_not_the_clients_to_close(workspace: Path) -> None:
     asyncio.run(main())
 
 
+def test_a_bridge_of_another_kind_is_not_closed_either() -> None:
+    closed: list[bool] = []
+
+    class Bridge:
+        async def close(self) -> None:
+            closed.append(True)
+
+    async def main() -> None:
+        async with Client(bridge=Bridge()) as client:  # type: ignore[arg-type]
+            await client.close()
+
+    asyncio.run(main())
+    assert closed == []
+
+
 def test_many_calls_at_once_share_a_few_threads(workspace: Path) -> None:
     most = 0
 
@@ -278,35 +293,55 @@ def test_a_forgotten_client_stays_for_the_end_only_while_it_works(
     at_end[0]()
     assert time.monotonic() - started < LONG / 2
     connections[0].close()
+    # When the work has ended, it does not stay any longer.
+    while at_end:
+        assert time.monotonic() - started < LONG
+        time.sleep(0.01)
 
 
+# Children that have nothing to do with the client, or close it, or use it. Each ends as a
+# program does, except for the one that only drops it.
 FORK = """
-import asyncio, os, sys
+import asyncio, gc, os, sys
 from gwz import Client
 from gwz.errors import GwzError
+from gwz.protocol.generated import TransportOptions
 
 client = Client(root=sys.argv[1])
+key = {}
+if len(sys.argv) > 2:
+    key["transport"] = TransportOptions(default_identity=sys.argv[2], remote_identities=[], url_scheme=None)
 
 def fetch():
     try:
-        asyncio.run(client.fetch())
+        asyncio.run(client.fetch(**key))
     except GwzError as error:
         print(getattr(error, "member_errors", error), file=sys.stderr)
 
 fetch()
-child = os.fork()
-fetch()
-if child == 0:
+for how in ("exit", "drop", "close", "use"):
+    child = os.fork()
+    if child == 0:
+        if how == "drop":
+            del client
+            gc.collect()
+            os._exit(0)
+        if how == "close":
+            asyncio.run(client.close())
+        if how == "use":
+            fetch()
+            fetch()
+        sys.exit(0)
     fetch()
-    os._exit(0)
-_, status = os.waitpid(child, 0)
-fetch()
-sys.exit(os.waitstatus_to_exitcode(status))
+    _, status = os.waitpid(child, 0)
+    if status:
+        sys.exit(f"{how}: {os.waitstatus_to_exitcode(status)}")
+    fetch()
 """
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no fork")
-def test_a_child_after_a_fork_has_connections_of_its_own(workspace: Path) -> None:
+def test_a_child_after_a_fork_leaves_the_connections_of_its_parent_alone(workspace: Path) -> None:
     with socket.create_server(("127.0.0.1", 0)) as server:
         seen: list[bytes] = []
         ends: list[int] = []
@@ -319,8 +354,8 @@ def test_a_child_after_a_fork_has_connections_of_its_own(workspace: Path) -> Non
         while len(ends) < 2:
             assert time.monotonic() < end, (seen, ends)
             time.sleep(0.01)
-        # Three of the parent, and two of the child.
-        assert sorted(ends) == [2, 3], seen
+        # Nine of the parent, and two of the child that used the client.
+        assert sorted(ends) == [2, 9], seen
 
 
 def test_the_last_operations_can_be_asked_for_their_results(workspace: Path) -> None:
